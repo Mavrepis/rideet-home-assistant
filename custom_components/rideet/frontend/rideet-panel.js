@@ -1,0 +1,298 @@
+import { dateWindow, splitSegments } from "./map-utils.js";
+import { batteryStatus } from "./battery-utils.js";
+
+let leafletPromise;
+function loadLeaflet() {
+  if (!leafletPromise) {
+    leafletPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/rideet-static/vendor/leaflet.js";
+      script.onload = () => resolve(window.L.noConflict());
+      script.onerror = () => { leafletPromise = undefined; script.remove(); reject(new Error("Map library could not load. Refresh this page.")); };
+      document.head.append(script);
+    });
+  }
+  return leafletPromise;
+}
+
+class RideetPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._vehicles = [];
+    this._points = [];
+    this._request = 0;
+    this._selected = "";
+  }
+
+  set hass(value) {
+    this._hass = value;
+    if (this.isConnected && !this._started) this._start();
+  }
+
+  connectedCallback() {
+    if (this._hass && !this._started) this._start();
+    this._timer = setInterval(() => this._load(false), 30000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._request++;
+    this._observer?.disconnect();
+    this._map?.remove();
+    this._map = null;
+    this._started = false;
+  }
+
+  get _zone() { return this._hass?.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone; }
+  get _vehicle() { return this._vehicles.find(v => this._key(v) === this._selected); }
+  _key(v) { return `${v.entry_id}:${v.vehicle_id}`; }
+  _homeCenter() {
+    const home = this._hass?.states?.["zone.home"]?.attributes;
+    return home && Number.isFinite(home.latitude) && Number.isFinite(home.longitude) ? [home.latitude, home.longitude] : [20, 0];
+  }
+  $(id) { return this.shadowRoot.getElementById(id); }
+
+  async _start() {
+    this._started = true;
+    this.shadowRoot.innerHTML = `
+      <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css">
+      <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
+      <main>
+        <div id="error" class="notice error" role="alert" hidden></div>
+        <div id="empty" class="notice" hidden>No Rideet vehicles are available to this Home Assistant user. Check the integration and tracker permissions.</div>
+        <section class="toolbar" aria-label="Map filters">
+          <label>Vehicle<select id="vehicle" aria-label="Vehicle"></select></label>
+          <label>History<select id="range" aria-label="History range"><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="day">Choose a day</option></select></label>
+          <label>Day<input id="day" type="date" aria-label="History day"></label>
+          <button id="fit" class="secondary">Fit route</button><button id="current" class="secondary">Current location</button>
+        </section>
+        <section class="summary"><div><span class="eyebrow">VEHICLE LOCATION</span><h2 id="name">Loading vehicles…</h2><span id="status" class="pill">—</span></div><div id="battery-card" class="battery-summary neutral" role="group" aria-label="Vehicle battery voltage"><span class="eyebrow">VEHICLE BATTERY</span><div class="battery-reading"><strong id="location-battery">—</strong><span id="location-battery-status" class="battery-pill">Unknown</span></div><small id="location-battery-time">No voltage reported</small></div><div><span class="eyebrow">LAST GPS FIX</span><strong id="fix">—</strong><small id="checked">Waiting for data</small></div></section>
+        <div class="layout"><section class="map-card" aria-label="Vehicle location map"><div id="map"></div><div class="map-caption"><span class="dot current"></span>Current position <span class="dot history"></span>Reported GPS trail</div><div id="map-status" class="map-status" hidden></div></section>
+          <aside><div class="history-heading"><div><span class="eyebrow">LOCATION HISTORY</span><h2>Recorded positions</h2></div><span id="count" class="count">0</span></div><p id="history-note" class="hint">Loading history…</p><div class="scrubber"><label for="timeline">Explore the timeline</label><input id="timeline" type="range" min="0" max="0" value="0" disabled><output id="selected-time">—</output></div><div id="positions" class="positions" aria-label="Recorded positions"></div></aside></div>
+        <p id="retention" class="footnote"></p>
+        <section class="performance" aria-label="Vehicle performance and trips">
+          <div class="section-heading"><div><span class="eyebrow">PERFORMANCE &amp; TRIPS</span><h2>From your recorded rides</h2></div><small id="telemetry-checked"></small></div>
+          <p id="performance-note" class="hint">Waiting for cloud summaries…</p>
+          <div class="metrics">
+            <article><span>Top speed</span><strong id="top-speed">—</strong><small>Cloud session maximum</small></article>
+            <article><span>Maximum lean</span><strong id="max-lean">—</strong><small>Largest angle on either side</small></article>
+            <article><span>Acceleration</span><strong id="max-accel">—</strong><small>Cloud session maximum</small></article>
+            <article><span>Braking</span><strong id="max-braking">—</strong><small>Maximum deceleration</small></article>
+            <article><span>Recorded trips</span><strong id="trip-count">—</strong><small>Trips returned by Rideet</small></article>
+            <article id="battery-metric" class="battery-summary neutral"><span>Bike battery</span><strong id="battery-voltage">—</strong><small id="battery-time">No voltage reported</small></article>
+          </div>
+          <div class="trips-card"><h3>Recent trips</h3><div class="table-scroll"><table><thead><tr><th scope="col">Ride</th><th scope="col">Started</th><th scope="col">Distance</th><th scope="col">Duration</th></tr></thead><tbody id="trips"></tbody></table></div><p id="trips-empty" class="hint"></p></div>
+          <p id="tracker-contact" class="footnote"></p>
+        </section>
+      </main>`;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {timeZone: this._zone, year: "numeric", month: "2-digit", day: "2-digit"}).formatToParts(new Date()).map(p => [p.type, p.value]));
+    this.$("day").value = `${parts.year}-${parts.month}-${parts.day}`;
+    this.$("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    this.$("vehicle").onchange = () => { this._selected = this.$("vehicle").value; this._signature = null; this._updateSummary(); this._history(true); };
+    this.$("range").onchange = () => this._history(true);
+    this.$("day").onchange = () => { this.$("range").value = "day"; this._history(true); };
+    this.$("refresh").onclick = () => this._load(true);
+    this.$("fit").onclick = () => this._fit();
+    this.$("current").onclick = () => { const p = this._vehicle?.position; if (p && this._map) this._map.setView([p.latitude, p.longitude], 16); };
+    this.$("timeline").oninput = () => this._selectPoint(Number(this.$("timeline").value), true);
+    try {
+      this._L = await loadLeaflet();
+      if (!this.isConnected) return;
+      this._map = this._L.map(this.$("map"), { zoomControl: true }).setView(this._homeCenter(), 3);
+      const tiles = this._L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
+      let tileError = false;
+      tiles.on("tileerror", () => { tileError = true; this.$("map-status").textContent = "Base map tiles are unavailable. GPS points are still shown."; this.$("map-status").hidden = false; });
+      tiles.on("load", () => { if (!tileError) this.$("map-status").hidden = true; });
+      tiles.addTo(this._map);
+      this._layers = this._L.layerGroup().addTo(this._map);
+      this._observer = new ResizeObserver(() => this._map?.invalidateSize());
+      this._observer.observe(this.$("map"));
+      await this._load(true);
+    } catch (error) { this._error(error.message || "Could not load the map. Refresh this page."); }
+  }
+
+  _error(message) {
+    if (!this.$("error")) return;
+    this.$("error").textContent = message;
+    this.$("error").hidden = !message;
+  }
+
+  _format(iso) {
+    if (!iso || !Number.isFinite(Date.parse(iso))) return "Time not reported";
+    return new Intl.DateTimeFormat(this._hass?.locale?.language || undefined, { timeZone: this._zone, dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  }
+
+  async _load(force) {
+    if (!this._hass || !this._map || this._loading) return;
+    this._loading = true;
+    this.$("refresh").disabled = true;
+    try {
+      const { vehicles } = await this._hass.callWS({ type: "rideet/vehicles" });
+      if (!this.isConnected) return;
+      this._vehicles = vehicles;
+      const select = this.$("vehicle");
+      select.replaceChildren(...vehicles.map(v => { const option = document.createElement("option"); option.value = this._key(v); option.textContent = v.name; return option; }));
+      if (!vehicles.some(v => this._key(v) === this._selected)) this._selected = vehicles.length ? this._key(vehicles[0]) : "";
+      select.value = this._selected;
+      this.$("empty").hidden = vehicles.length > 0;
+      this._updateSummary();
+      this._error("");
+      const signature = JSON.stringify([this._selected, this._vehicle?.name, this._vehicle?.position, this._vehicle?.history_count]);
+      if (force || signature !== this._signature) {
+        const first = !this._signature;
+        this._signature = signature;
+        await this._history(first || force);
+      }
+    } catch (error) { this._error(error.message || "Could not load Rideet locations. Try Refresh."); }
+    finally { this._loading = false; if (this.$("refresh")) this.$("refresh").disabled = false; }
+  }
+
+  _updateSummary() {
+    const v = this._vehicle;
+    this._renderPerformance();
+    this._renderBattery();
+    const p = v?.position;
+    this.$("name").textContent = v?.name || "No vehicles";
+    this.$("fix").textContent = this._format(p?.location_time);
+    this.$("checked").textContent = p?.cloud_checked_at ? `Cloud checked ${this._format(p.cloud_checked_at)}` : "No cloud check available";
+    const state = v && this._hass.states?.[v.entity_id]?.state;
+    const status = !v ? "—" : !v.available ? "Cloud unavailable" : !p ? "Waiting for GPS" : state === "home" ? "Home" : !state || state === "not_home" || state === "unavailable" || state === "unknown" ? "Last known location" : state;
+    this.$("status").textContent = status;
+    this.$("status").className = `pill ${!v?.available ? "warning" : ""}`;
+    this.$("retention").textContent = v ? `History is kept for ${v.history_days} days, up to 50,000 fixes per vehicle. Only reported GPS points are available; gaps are not a continuous route. Base map: OpenStreetMap.` : "";
+  }
+
+  _renderBattery() {
+    const v = this._vehicle;
+    const data = v?.telemetry || {};
+    const reading = data.battery;
+    const status = batteryStatus(reading, v?.battery_thresholds, data.battery_status || "unavailable");
+    const voltage = Number.isFinite(reading?.voltage) ? `${new Intl.NumberFormat(this._hass?.locale?.language, {minimumFractionDigits: 1, maximumFractionDigits: 2}).format(reading.voltage)} V` : "—";
+    this.$("location-battery").textContent = voltage;
+    this.$("location-battery-status").textContent = status.label;
+    this.$("battery-card").className = `battery-summary ${status.tone}`;
+    this.$("battery-metric").className = `battery-summary ${status.tone}`;
+    this.$("location-battery-time").textContent = reading?.measured_at ? `Measured ${this._format(reading.measured_at)}` : "No dated voltage reported";
+    const thresholds = v?.battery_thresholds || {red_below: 12.0, green_from: 12.6};
+    this.$("battery-card").title = `Red below ${thresholds.red_below} V · Yellow below ${thresholds.green_from} V · Green from ${thresholds.green_from} V. Adjust in Rideet integration settings. Voltage is a guide for 12 V lead-acid batteries; charging and battery type affect the reading. Samples older than 24 hours are grey.`;
+  }
+
+  _renderPerformance() {
+    const v = this._vehicle;
+    const data = v?.telemetry || {};
+    const summary = data.trips || {};
+    const ok = data.trips_status === "ok";
+    const value = (id, number, unit = "", digits = 0) => {
+      this.$(id).textContent = Number.isFinite(number) ? `${new Intl.NumberFormat(this._hass?.locale?.language, {maximumFractionDigits: digits}).format(number)}${unit ? " " + unit : ""}` : "—";
+    };
+    value("top-speed", summary.top_speed_kmh, "km/h");
+    value("max-lean", summary.max_lean_degrees, "°");
+    value("max-accel", summary.max_acceleration_g, "g", 2);
+    value("max-braking", summary.max_braking_g, "g", 2);
+    value("trip-count", summary.trip_count);
+    value("battery-voltage", data.battery?.voltage, "V", 2);
+    this.$("battery-time").textContent = data.battery?.measured_at ? `${data.battery_status !== "ok" ? "Last available · " : "Measured "}${this._format(data.battery.measured_at)}` : data.battery_status === "restricted" ? "Not available for this account" : "No voltage reported";
+    this.$("telemetry-checked").textContent = data.trips_checked_at ? `Cloud checked ${this._format(data.trips_checked_at)}` : "";
+    this.$("performance-note").textContent = !v ? "Select a vehicle to see its rides." : ok ? summary.session_count ? `Summaries from ${summary.session_count.toLocaleString()} cloud sessions. Excluded sessions do not contribute to maxima. Detailed graphs require telemetry synced through the Rideet app. Summaries refresh every 15 minutes.` : "No cloud sessions are available yet. Sync ride data in the Rideet app; Performance may also depend on your device and enabled features." : data.trips_status === "restricted" ? "Rideet has restricted Performance data for this account. Check the enabled features in the Rideet app." : data.trips_status ? "Trip summaries are currently unavailable. Any values shown are the last available cloud summaries. Location tracking continues separately." : "Waiting for cloud summaries…";
+    const body = this.$("trips");
+    body.replaceChildren();
+    for (const trip of summary.recent_trips || []) {
+      const row = document.createElement("tr");
+      const duration = Number.isFinite(trip.duration_s) ? `${Math.floor(trip.duration_s / 3600)}h ${Math.floor((trip.duration_s % 3600) / 60)}m` : "—";
+      const distance = Number.isFinite(trip.distance_km) ? `${new Intl.NumberFormat(this._hass?.locale?.language, {maximumFractionDigits: 1}).format(trip.distance_km)} km` : "—";
+      for (const text of [trip.title || "Ride", this._format(trip.start), distance, duration]) {
+        const cell = document.createElement("td"); cell.textContent = text; row.append(cell);
+      }
+      body.append(row);
+    }
+    this.$("trips-empty").textContent = summary.recent_trips?.length ? `Showing the latest ${summary.recent_trips.length} cloud trips. Distances and durations are reported by Rideet.` : "No trip records available.";
+    this.$("tracker-contact").textContent = v?.tracker_last_contact ? `Tracker last contacted Rideet ${this._format(v.tracker_last_contact)}. Battery readings and performance values are historical, not live measurements.` : "Battery readings and performance values are historical, not live measurements.";
+  }
+
+  async _history(fit) {
+    const request = ++this._request;
+    const v = this._vehicle;
+    if (!v) { this._points = []; this._draw(fit); this._renderTimeline(0, false); return; }
+    this.$("history-note").textContent = "Loading history…";
+    try {
+      const [start, end] = dateWindow(this.$("range").value, this.$("day").value, this._zone);
+      const result = await this._hass.callWS({ type: "rideet/history", entry_id: v.entry_id, vehicle_id: v.vehicle_id, start, end, limit: 5000 });
+      if (request !== this._request || !this.isConnected) return;
+      this._points = result.points;
+      this._draw(fit);
+      this._renderTimeline(result.total, result.sampled);
+      this._error("");
+    } catch (error) {
+      if (request !== this._request) return;
+      this._points = [];
+      this._draw(fit);
+      this._renderTimeline(0, false);
+      this._error(error.message || "Could not load location history. Try Refresh.");
+    }
+  }
+
+  _draw(fit) {
+    if (!this._map) return;
+    this._layers.clearLayers();
+    this._selectedMarker = null;
+    for (const segment of splitSegments(this._points)) {
+      if (segment.length > 1) this._L.polyline(segment.map(p => [p[0], p[1]]), {color: "#f06437", weight: 4, opacity: 0.85}).addTo(this._layers);
+      for (const p of [segment[0], ...(segment.length > 1 ? [segment.at(-1)] : [])]) this._L.circleMarker([p[0], p[1]], {radius: 3, color: "#f06437", fillOpacity: 1}).addTo(this._layers);
+    }
+    const p = this._vehicle?.position;
+    if (p) {
+      const label = document.createElement("div");
+      label.textContent = `${this._vehicle.name} · ${this._format(p.location_time)}`;
+      this._L.circleMarker([p.latitude, p.longitude], {radius: 9, color: "#fff", weight: 3, fillColor: "#df3541", fillOpacity: 1}).bindPopup(label).addTo(this._layers);
+    }
+    if (fit) this._fit();
+  }
+
+  _fit() {
+    if (!this._map) return;
+    const points = this._points.map(p => [p[0], p[1]]);
+    const p = this._vehicle?.position;
+    if (p && !points.length) points.push([p.latitude, p.longitude]);
+    if (points.length) this._map.fitBounds(this._L.latLngBounds(points), {padding: [30, 30], maxZoom: 16});
+    else this._map.setView(this._homeCenter(), 3);
+  }
+
+  _renderTimeline(total, sampled) {
+    const points = this._points;
+    this.$("count").textContent = total.toLocaleString();
+    this.$("history-note").textContent = !total ? "No dated GPS fixes in this period. Try another day or wait for Rideet to report a location." : sampled ? `Showing ${points.length.toLocaleString()} representative points from ${total.toLocaleString()} fixes. Choose a shorter period for more detail.` : `${total.toLocaleString()} reported fixes · ${this._zone}`;
+    const slider = this.$("timeline");
+    slider.max = Math.max(0, points.length - 1);
+    slider.value = points.length - 1;
+    slider.disabled = !points.length;
+    const list = this.$("positions");
+    list.replaceChildren();
+    const start = Math.max(0, points.length - 100);
+    for (let i = points.length - 1; i >= start; i--) {
+      const p = points[i];
+      const button = document.createElement("button");
+      button.className = "position";
+      const time = document.createElement("strong"); time.textContent = this._format(p[2]);
+      const coords = document.createElement("small"); coords.textContent = `${p[0].toFixed(5)}, ${p[1].toFixed(5)}`;
+      button.append(time, coords);
+      button.onclick = () => { slider.value = i; this._selectPoint(i, true); };
+      list.append(button);
+    }
+    if (points.length > 100) { const note = document.createElement("p"); note.className = "hint"; note.textContent = "Latest 100 positions listed. Use the timeline to explore earlier points."; list.append(note); }
+    this._selectPoint(points.length - 1, false);
+  }
+
+  _selectPoint(index, pan) {
+    const p = this._points[index];
+    this.$("selected-time").textContent = p ? this._format(p[2]) : "No positions to explore";
+    if (this._selectedMarker) this._layers.removeLayer(this._selectedMarker);
+    if (!p || !this._map) return;
+    const label = document.createElement("div"); label.textContent = this._format(p[2]);
+    this._selectedMarker = this._L.circleMarker([p[0], p[1]], {radius: 7, color: "#fff", weight: 2, fillColor: "#287ec2", fillOpacity: 1}).bindPopup(label).addTo(this._layers);
+    if (pan) { this._map.panTo([p[0], p[1]]); this._selectedMarker.openPopup(); }
+  }
+}
+
+if (!customElements.get("rideet-panel")) customElements.define("rideet-panel", RideetPanel);

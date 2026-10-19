@@ -1,0 +1,13 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.coverage
+htmlcov/
+*.pyc
+*.zip
+.DS_Store
+session.json
+mqtt.json
+.storage/
+config/
