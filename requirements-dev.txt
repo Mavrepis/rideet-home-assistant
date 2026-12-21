@@ -1,4 +1,6 @@
 homeassistant==2026.10.2
+# Match the Bluetooth helpers used by the Home Assistant 2026.10 test fixtures.
+habluetooth==7.1.2
 home-assistant-frontend==20260930.4
 pytest-homeassistant-custom-component==0.13.373
 pytest-cov>=7,<8
