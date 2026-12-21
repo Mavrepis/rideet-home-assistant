@@ -28,7 +28,7 @@ async def test_panel_registered_and_removed_with_last_account(hass, mock_client)
     entry = await setup_entry(hass)
     panel = hass.data[frontend.DATA_PANELS]["rideet"]
     assert panel.sidebar_title == "Rideet"
-    assert panel.config["_panel_custom"]["module_url"].endswith("?v=0.3.0b3")
+    assert panel.config["_panel_custom"]["module_url"].endswith("?v=0.3.0b4")
     assert not panel.require_admin
     await hass.config_entries.async_unload(entry.entry_id)
     assert "rideet" not in hass.data[frontend.DATA_PANELS]

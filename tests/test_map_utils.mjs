@@ -24,3 +24,27 @@ test("impossible jumps and simultaneous fixes split routes", () => {
   assert.deepEqual(splitSegments(points).map(s => s.length), [1,1,1]);
 });
 test("empty history is supported", () => assert.deepEqual(splitSegments([]), []));
+
+const fix = (meters, minutes) =>
+  [38 + meters / 111195, 24, new Date(minutes * 60000).toISOString()];
+
+test("parking drift disappears without changing the raw timeline", () => {
+  const points = [fix(0,0), fix(120,14), fix(30,29), fix(170,75)];
+  const original = structuredClone(points);
+  assert.deepEqual(splitSegments(points, true), []);
+  assert.deepEqual(splitSegments(points).flat(), original);
+  assert.deepEqual(points, original);
+});
+
+test("stops separate rides and retain moving fixes near the endpoints", () => {
+  const ride = [fix(500,0), fix(30,1), fix(0,1.1)];
+  const departure = [fix(90,31), fix(300,32)];
+  assert.deepEqual(splitSegments([...ride, fix(150,16), ...departure], true), [ride, departure]);
+});
+
+test("compact jitter is hidden while short rides survive", () => {
+  const points = [fix(0,0), fix(35,0.1), fix(5,0.2)];
+  assert.deepEqual(splitSegments(points, true), []);
+  points.push(fix(80,0.5));
+  assert.deepEqual(splitSegments(points, true), [points]);
+});

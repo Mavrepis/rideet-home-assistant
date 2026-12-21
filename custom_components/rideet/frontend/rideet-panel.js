@@ -1,4 +1,4 @@
-import { dateWindow, splitSegments } from "./map-utils.js";
+import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b4";
 import { batteryStatus } from "./battery-utils.js";
 
 let leafletPromise;
@@ -20,6 +20,7 @@ class RideetPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._vehicles = [];
+    this._trail = [];
     this._points = [];
     this._request = 0;
     this._selected = "";
@@ -57,19 +58,19 @@ class RideetPanel extends HTMLElement {
     this._started = true;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
-      <link rel="stylesheet" href="/rideet-static/rideet-panel.css">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b4">
       <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
       <main>
         <div id="error" class="notice error" role="alert" hidden></div>
         <div id="empty" class="notice" hidden>No Rideet vehicles are available to this Home Assistant user. Check the integration and tracker permissions.</div>
+        <section class="summary"><div><span class="eyebrow">VEHICLE LOCATION</span><h2 id="name">Loading vehicles…</h2><span id="status" class="pill">—</span></div><div id="battery-card" class="battery-summary neutral" role="group" aria-label="Vehicle battery voltage"><span class="eyebrow">VEHICLE BATTERY</span><div class="battery-reading"><strong id="location-battery">—</strong><span id="location-battery-status" class="battery-pill">Unknown</span></div><small id="location-battery-time">No voltage reported</small></div><div><span class="eyebrow">LAST GPS FIX</span><strong id="fix">—</strong><small id="checked">Waiting for data</small></div></section>
         <section class="toolbar" aria-label="Map filters">
           <label>Vehicle<select id="vehicle" aria-label="Vehicle"></select></label>
           <label>History<select id="range" aria-label="History range"><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="day">Choose a day</option></select></label>
           <label>Day<input id="day" type="date" aria-label="History day"></label>
           <button id="fit" class="secondary">Fit route</button><button id="current" class="secondary">Current location</button>
         </section>
-        <section class="summary"><div><span class="eyebrow">VEHICLE LOCATION</span><h2 id="name">Loading vehicles…</h2><span id="status" class="pill">—</span></div><div id="battery-card" class="battery-summary neutral" role="group" aria-label="Vehicle battery voltage"><span class="eyebrow">VEHICLE BATTERY</span><div class="battery-reading"><strong id="location-battery">—</strong><span id="location-battery-status" class="battery-pill">Unknown</span></div><small id="location-battery-time">No voltage reported</small></div><div><span class="eyebrow">LAST GPS FIX</span><strong id="fix">—</strong><small id="checked">Waiting for data</small></div></section>
-        <div class="layout"><section class="map-card" aria-label="Vehicle location map"><div id="map"></div><div class="map-caption"><span class="dot current"></span>Current position <span class="dot history"></span>Reported GPS trail</div><div id="map-status" class="map-status" hidden></div></section>
+        <div class="layout"><section class="map-card" aria-label="Vehicle location map"><div id="map"></div><div class="map-caption"><span class="dot current"></span>Current position <span class="dot history" id="trail-dot"></span><span id="trail-label" aria-live="polite">Filtered trail</span><label class="raw"><input type="checkbox" id="raw">Show raw GPS</label></div><div id="map-status" class="map-status" hidden></div></section>
           <aside><div class="history-heading"><div><span class="eyebrow">LOCATION HISTORY</span><h2>Recorded positions</h2></div><span id="count" class="count">0</span></div><p id="history-note" class="hint">Loading history…</p><div class="scrubber"><label for="timeline">Explore the timeline</label><input id="timeline" type="range" min="0" max="0" value="0" disabled><output id="selected-time">—</output></div><div id="positions" class="positions" aria-label="Recorded positions"></div></aside></div>
         <p id="retention" class="footnote"></p>
         <section class="performance" aria-label="Vehicle performance and trips">
@@ -94,6 +95,10 @@ class RideetPanel extends HTMLElement {
     this.$("range").onchange = () => this._history(true);
     this.$("day").onchange = () => { this.$("range").value = "day"; this._history(true); };
     this.$("refresh").onclick = () => this._load(true);
+    this.$("raw").onchange = () => {
+      this._draw(true);
+      this._selectPoint(Number(this.$("timeline").value), false);
+    };
     this.$("fit").onclick = () => this._fit();
     this.$("current").onclick = () => { const p = this._vehicle?.position; if (p && this._map) this._map.setView([p.latitude, p.longitude], 16); };
     this.$("timeline").oninput = () => this._selectPoint(Number(this.$("timeline").value), true);
@@ -237,9 +242,27 @@ class RideetPanel extends HTMLElement {
     if (!this._map) return;
     this._layers.clearLayers();
     this._selectedMarker = null;
-    for (const segment of splitSegments(this._points)) {
-      if (segment.length > 1) this._L.polyline(segment.map(p => [p[0], p[1]]), {color: "#f06437", weight: 4, opacity: 0.85}).addTo(this._layers);
-      for (const p of [segment[0], ...(segment.length > 1 ? [segment.at(-1)] : [])]) this._L.circleMarker([p[0], p[1]], {radius: 3, color: "#f06437", fillOpacity: 1}).addTo(this._layers);
+    const raw = this.$("raw").checked;
+    const segments = splitSegments(this._points, !raw);
+    this._trail = segments.flat();
+    const count = this._points.length;
+    this.$("trail-label").textContent = raw
+      ? `Raw GPS · ${count} fixes`
+      : `Filtered · ${this._trail.length} of ${count} fixes`;
+    const color = raw ? "#8046cc" : "#f06437";
+    this.$("trail-dot").style.backgroundColor = color;
+    for (const segment of segments) {
+      if (segment.length > 1) {
+        this._L.polyline(segment.map(p => [p[0], p[1]]), {
+          color, weight: raw ? 2 : 4, opacity: 0.85, interactive: false,
+        }).addTo(this._layers);
+      }
+      // Raw mode exposes every displayed fix, including those along a line.
+      for (const p of raw ? segment : [segment[0], segment.at(-1)]) {
+        this._L.circleMarker([p[0], p[1]], {
+          radius: raw ? 4 : 3, color, weight: 1, fillOpacity: 1, interactive: false,
+        }).addTo(this._layers);
+      }
     }
     const p = this._vehicle?.position;
     if (p) {
@@ -252,9 +275,13 @@ class RideetPanel extends HTMLElement {
 
   _fit() {
     if (!this._map) return;
-    const points = this._points.map(p => [p[0], p[1]]);
+    const points = this._trail.map(p => [p[0], p[1]]);
     const p = this._vehicle?.position;
-    if (p && !points.length) points.push([p.latitude, p.longitude]);
+    if (!points.length) {
+      const last = this._points.at(-1);
+      if (last) points.push([last[0], last[1]]);
+      else if (p) points.push([p.latitude, p.longitude]);
+    }
     if (points.length) this._map.fitBounds(this._L.latLngBounds(points), {padding: [30, 30], maxZoom: 16});
     else this._map.setView(this._homeCenter(), 3);
   }
@@ -288,10 +315,13 @@ class RideetPanel extends HTMLElement {
     const p = this._points[index];
     this.$("selected-time").textContent = p ? this._format(p[2]) : "No positions to explore";
     if (this._selectedMarker) this._layers.removeLayer(this._selectedMarker);
-    if (!p || !this._map) return;
+    if (!p || !this._map || (!pan && this._trail.length)) return;
+    if (!pan && this._vehicle?.position?.location_time === p[2]) return;
     const label = document.createElement("div"); label.textContent = this._format(p[2]);
     this._selectedMarker = this._L.circleMarker([p[0], p[1]], {radius: 7, color: "#fff", weight: 2, fillColor: "#287ec2", fillOpacity: 1}).bindPopup(label).addTo(this._layers);
-    if (pan) { this._map.panTo([p[0], p[1]]); this._selectedMarker.openPopup(); }
+    if (!pan) return;
+    this._map.panTo([p[0], p[1]]);
+    this._selectedMarker.openPopup();
   }
 }
 

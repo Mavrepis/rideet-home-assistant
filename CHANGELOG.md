@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0b4
+
+Group vehicle status, battery and GPS cards above the map controls. Filter
+likely stationary drift from the trail and route bounds. Show raw GPS draws
+each displayed fix in purple. Both views show counts and preserve the timeline.
+
 ## 0.3.0b3
 
 Adds a persistent, colour-coded battery voltage card beside the location summary

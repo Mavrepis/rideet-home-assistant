@@ -5,7 +5,7 @@ screen to see your vehicles on a map, explore reported GPS history, and view
 cloud trip summaries, performance maxima and battery voltage. Runs inside Home
 Assistant; no MQTT broker, separate bridge or always-on computer is needed.
 
-**Version 0.3.0b3 — beta.** Login, location tracking, map/history, friendly
+**Version 0.3.0b4 — beta.** Login, location tracking, map/history, friendly
 vehicle names and the battery display have been confirmed on one live
 installation. Trip and performance summaries have automated tests against Home
 Assistant 2026.10.2 with simulated cloud responses; live validation remains
@@ -56,8 +56,8 @@ verification has a separate setup step.
 
 1. In HACS, open the three-dot menu and select **Custom repositories**.
 2. Add `https://github.com/Mavrepis/rideet-home-assistant` with type **Integration**.
-3. Find **Rideet**, download **0.3.0b3**, and restart Home Assistant. Enable beta
-   releases or select the prerelease version if needed.
+3. Find **Rideet**, download the latest **main** revision and restart Home Assistant.
+   If using beta releases, choose **0.3.0b4** or newer when available.
 4. Open **Settings → Devices & services → Add integration → Rideet** and sign in.
 5. If asked, enter the verification code sent by Rideet to your email.
 
@@ -200,7 +200,13 @@ centers the latest fix. The latest 100 positions are listed; the timeline can
 explore all displayed points. Large ranges are sampled to at most 5,000 display
 points, with an explicit notice; the bounded local archive is kept separately.
 
-Route lines connect reported GPS points. Gaps over 30 minutes and implausible
+The filtered trail hides isolated fixes, clusters within 50 m of their first
+point and hops under 250 m at less than 3 km/h. This can hide very short
+or slow rides. Select **Show raw GPS** to mark each displayed fix in purple. The counts reflect the sampled
+points when a range has more than 5,000 fixes. The timeline, latest
+location and stored history always retain the original fixes. Fit route uses
+the visible trail or the last fix in the period if no movement is clear.
+Gaps over 30 minutes and implausible
 jumps are not joined. The trail is not turn-by-turn navigation or proof of the
 path taken between points. An old GPS fix remains labelled with its real time.
 
@@ -250,8 +256,8 @@ the same `custom_components/rideet` directory.
 The repository includes Python/JavaScript tests and Home Assistant hassfest and
 HACS validation workflows. Check the hosted results before publishing a release.
 Keep the version in `manifest.json`, `const.py`, and the release tag in sync
-(apart from the tag's leading `v`). Publish beta **0.3.0b3** as a GitHub
-**prerelease** tagged `v0.3.0b3`. HACS downloads `custom_components/rideet/`
+(apart from the tag's leading `v`). Publish beta **0.3.0b4** as a GitHub
+**prerelease** tagged `v0.3.0b4`. HACS downloads `custom_components/rideet/`
 directly; no release ZIP asset is required for this configuration.
 
 The bundled `brand/` assets identify the service in supported Home Assistant

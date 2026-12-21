@@ -1,7 +1,7 @@
 """Constants for the unofficial Rideet integration."""
 
 DOMAIN = "rideet"
-VERSION = "0.3.0b3"
+VERSION = "0.3.0b4"
 PUBLIC_CONFIG = "https://rideetapp.firebaseapp.com/__/firebase/init.json"
 REST_BASE = "https://rideet-rest-api-hvphf6dcvq-ey.a.run.app/v1"
 FUNCTION_BASE = "https://europe-west3-rideetapp.cloudfunctions.net"
