@@ -78,4 +78,14 @@ class RideetSummarySensor(RideetEntity, SensorEntity):
         item = self.coordinator.telemetry.get(self.vehicle_id, {})
         if self.key == "battery_voltage":
             return {"measured_at": (item.get("battery") or {}).get("measured_at")}
-        return {"cloud_checked_at": item.get("trips_checked_at")}
+        attributes = {"cloud_checked_at": item.get("trips_checked_at")}
+        if self.key == "trip_count" and item.get("trips_status") == "ok":
+            summary = item["trips"]
+            for key in (
+                "session_count",
+                "performance_session_count",
+                "excluded_session_count",
+                "performance_fields",
+            ):
+                attributes[key] = summary[key]
+        return attributes

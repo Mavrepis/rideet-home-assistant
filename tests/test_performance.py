@@ -3,6 +3,7 @@
 import pytest
 
 from custom_components.rideet.api import ApiError, CannotConnect, RateLimited
+from custom_components.rideet.diagnostics import async_get_config_entry_diagnostics
 from custom_components.rideet.models import Vehicle
 from custom_components.rideet.performance import battery_summary, number, trip_summary
 
@@ -193,3 +194,103 @@ def test_battery_rejects_missing_or_conflicting_vehicle_identifiers():
         battery_summary([{**base, "id_user_moto": 101, "id_user_garage": "101"}], "101")["voltage"]
         == 12.3
     )
+
+
+@pytest.mark.parametrize(
+    ("ids", "matches"),
+    [
+        ({"id_user_garage": 101}, True),
+        ({"id_user_moto": "101"}, True),
+        ({"id_user_garage": "101", "id_user_moto": 101}, True),
+        ({"id_user_garage": 101, "id_user_moto": 202}, False),
+        ({"id_user_garage": 202, "id_user_moto": 101}, False),
+        ({"id_user_moto": 202}, False),
+        ({}, False),
+    ],
+)
+def test_trip_and_session_vehicle_aliases(ids, matches):
+    session = {**SESSION, "id_user_garage": None, **ids}
+    trip = {**TRIP, "id_user_garage": None, **ids}
+    result = trip_summary({"sessions": [session], "trips": [trip]}, "101")
+    assert result["trip_count"] == result["session_count"] == int(matches)
+    assert result["top_speed_kmh"] == (120 if matches else None)
+    assert bool(result["performance_fields"]) is matches
+    assert bool(result["recent_trips"]) is matches
+
+
+def test_partial_performance_and_duplicate_aliases():
+    row = {
+        "id_session": 1,
+        "id_user_moto": 101,
+        "exclude_from_max_values": False,
+        "top_speed": 0,
+        "max_deceleration": "-0.81",
+        "max_acceleration": None,
+    }
+    result = trip_summary(
+        {
+            "sessions": [SESSION, row, {**SESSION, "id_session": 2, "exclude_from_max_values": 1}],
+            "trips": [TRIP, {"id_trip": 9, "id_user_moto": "101"}],
+        },
+        "101",
+    )
+    assert result["session_count"] == 2
+    assert result["trip_count"] == result["performance_session_count"] == 1
+    assert result["excluded_session_count"] == 1
+    assert result["top_speed_kmh"] == 0
+    assert result["max_braking_g"] == 0.81
+    assert result["max_lean_degrees"] is result["max_acceleration_g"] is None
+    assert result["performance_fields"] == ["top_speed", "max_acceleration", "max_deceleration"]
+
+
+async def test_diagnostics_limit_account_counts_to_admin_report(hass, mock_client):
+    mock_client.async_vehicles.return_value = [Vehicle("101", "Test bike", "77")]
+    mock_client.async_trips.return_value = {
+        "trips": [TRIP, {**TRIP, "id_user_garage": 202, "id_trip": 10}],
+        "sessions": [
+            {
+                "id_session": 1,
+                "id_user_moto": 101,
+                "exclude_from_max_values": 0,
+                "top_speed": 80,
+                "file_url": "private",
+                "lat": 38,
+            },
+            {**SESSION, "id_session": 2, "exclude_from_max_values": "1"},
+            {"id_session": 3, "id_user_moto": 101, "max_acceleration": 1.1},
+            {**SESSION, "id_user_garage": 202},
+        ],
+    }
+    entry = make_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    assert report == {
+        "vehicles": [
+            {
+                "status": "ok",
+                "received_trips": 2,
+                "received_sessions": 4,
+                "matched_trips": 1,
+                "matched_sessions": 3,
+                "eligible_sessions": 1,
+                "excluded_sessions": 1,
+                "unclassified_sessions": 1,
+                "performance_fields": ["top_speed"],
+            }
+        ]
+    }
+    trips = hass.states.get(entity_id(hass, "sensor", suffix="trip_count"))
+    assert trips.attributes["performance_fields"] == ["top_speed"]
+    assert trips.attributes["session_count"] == 3
+    assert trips.attributes["performance_session_count"] == 1
+    assert trips.attributes["excluded_session_count"] == 1
+    for key in ("received_trips", "received_sessions"):
+        assert key not in trips.attributes
+        assert key not in str(entry.runtime_data.telemetry)
+    mock_client.async_trips.side_effect = ApiError(403)
+    entry.runtime_data._next_telemetry = 0
+    await entry.runtime_data.async_refresh()
+    assert await async_get_config_entry_diagnostics(hass, entry) == {
+        "vehicles": [{"status": "restricted"}]
+    }

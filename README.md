@@ -5,7 +5,7 @@ screen to see your vehicles on a map, explore reported GPS history, and view
 cloud trip summaries, performance maxima and battery voltage. Runs inside Home
 Assistant; no MQTT broker, separate bridge or always-on computer is needed.
 
-**Version 0.3.0b4 — beta.** Login, location tracking, map/history, friendly
+**Version 0.3.0b5 — beta.** Login, location tracking, map/history, friendly
 vehicle names and the battery display have been confirmed on one live
 installation. Trip and performance summaries have automated tests against Home
 Assistant 2026.10.2 with simulated cloud responses; live validation remains
@@ -57,7 +57,7 @@ verification has a separate setup step.
 1. In HACS, open the three-dot menu and select **Custom repositories**.
 2. Add `https://github.com/Mavrepis/rideet-home-assistant` with type **Integration**.
 3. Find **Rideet**, download the latest **main** revision and restart Home Assistant.
-   If using beta releases, choose **0.3.0b4** or newer when available.
+   If using beta releases, choose **0.3.0b5** or newer when available.
 4. Open **Settings → Devices & services → Add integration → Rideet** and sign in.
 5. If asked, enter the verification code sent by Rideet to your email.
 
@@ -117,6 +117,35 @@ Select **Refresh** on the Rideet page to see a rename immediately, or wait up to
 vehicle ID, entity ID, or stored location history.
 
 ## Performance, trips and battery
+
+### Trip matching and diagnostics (0.3.0b5)
+
+Trip and session rows can identify a bike with either `id_user_moto` or
+`id_user_garage`. When both are populated they must agree. Each of the four
+performance sensors uses the valid values available for its own measurement.
+A session counts towards records only when `exclude_from_max_values` is explicitly
+zero or false. A real zero is displayed. Missing measurements stay unknown.
+
+If the app lists rides but the panel is empty, check **Recorded trips** in HA.
+Its attributes show the matched session count, the eligible and excluded counts,
+and which known performance fields were present in eligible sessions. A field
+may be present but empty or invalid.
+
+For more detail, an administrator can use **Settings → Devices & services →
+Rideet → ⋮ → Download diagnostics** on the integration entry. The Rideet report
+uses the latest poll and makes no additional requests. Each anonymous vehicle
+report includes the following when the trip request succeeded.
+
+| Result | Interpretation |
+| --- | --- |
+| `received_trips` and `received_sessions` are zero | The account response contained empty lists. |
+| Rows received but none matched | Check the bike selection and ID mapping. Received counts include other bikes and duplicates. Matched counts require a record ID and are deduplicated. |
+| Matched sessions but none eligible | Check `excluded_sessions` and `unclassified_sessions` (missing or unrecognized eligibility flag). |
+| Eligible sessions but no `performance_fields` | None of the five recognized measurement keys were present. Account features, sync or a schema change may explain this. |
+
+A restricted request has status `restricted` and no counts. The Rideet report
+omits names, identifiers, trip details, URLs, credentials and measurements.
+Keep the complete HA diagnostics download private as it includes system metadata.
 
 ### Battery beside the location (0.3.0b3)
 
@@ -256,8 +285,8 @@ the same `custom_components/rideet` directory.
 The repository includes Python/JavaScript tests and Home Assistant hassfest and
 HACS validation workflows. Check the hosted results before publishing a release.
 Keep the version in `manifest.json`, `const.py`, and the release tag in sync
-(apart from the tag's leading `v`). Publish beta **0.3.0b4** as a GitHub
-**prerelease** tagged `v0.3.0b4`. HACS downloads `custom_components/rideet/`
+(apart from the tag's leading `v`). Publish beta **0.3.0b5** as a GitHub
+**prerelease** tagged `v0.3.0b5`. HACS downloads `custom_components/rideet/`
 directly; no release ZIP asset is required for this configuration.
 
 The bundled `brand/` assets identify the service in supported Home Assistant

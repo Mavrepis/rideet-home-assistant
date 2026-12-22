@@ -237,7 +237,8 @@ async def test_bad_password_is_invalid_auth(http, code):
             await RideetClient(session).async_login("rider@example.invalid", "ordinary-secret")
 
 
-async def test_full_ha_setup_with_http_responses(hass, http):
+@pytest.mark.parametrize("with_ride", [False, True])
+async def test_full_ha_setup_with_http_responses(hass, http, with_ride):
     """Exercise the entire login → saved token → restarted client → GPS path."""
     from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
     from homeassistant.data_entry_flow import FlowResultType
@@ -261,7 +262,22 @@ async def test_full_ha_setup_with_http_responses(hass, http):
     http.get(
         REST_BASE + "/security/101/position-info/0", payload={"data": {"position_info": [FIX]}}
     )
-    http.get(REST_BASE + "/trips/77", payload={"data": {"sessions": [], "trips": []}})
+    snapshot = {"sessions": [], "trips": []}
+    if with_ride:
+        snapshot["trips"].append({"id_trip": 11, "id_user_moto": "101"})
+        snapshot["sessions"].append(
+            {
+                "id_session": 12,
+                "id_user_moto": 101,
+                "exclude_from_max_values": "0",
+                "top_speed": "105",
+                "max_neg_lean_angle": -30,
+                "max_pos_lean_angle": 24,
+                "max_acceleration": 0.53,
+                "max_deceleration": -0.74,
+            }
+        )
+    http.get(REST_BASE + "/trips/77", payload={"data": snapshot})
     http.get(
         REST_BASE + "/box/101/moto-battery-last?id_moto_batt_last=0",
         payload={
@@ -299,10 +315,21 @@ async def test_full_ha_setup_with_http_responses(hass, http):
     battery = hass.states.get(battery_id)
     assert battery.state == "12.3"
     assert battery.attributes["measured_at"] == "2026-10-19T07:02:00+00:00"
-    speed_id = er.async_get(hass).async_get_entity_id(
-        "sensor", DOMAIN, f"{AUTH['uid']}_101_top_speed_kmh"
-    )
-    assert hass.states.get(speed_id).state == "unknown"
+    for key, expected in {
+        "trip_count": 1,
+        "top_speed_kmh": 105,
+        "max_lean_degrees": 30,
+        "max_acceleration_g": 0.53,
+        "max_braking_g": 0.74,
+    }.items():
+        sensor_id = er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{AUTH['uid']}_101_{key}"
+        )
+        value = hass.states.get(sensor_id).state
+        if with_ride:
+            assert float(value) == expected
+        else:
+            assert value == ("0" if key == "trip_count" else "unknown")
 
 
 async def test_trips_use_rest_user_id_and_battery_uses_garage_id(http):
