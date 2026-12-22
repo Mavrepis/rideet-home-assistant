@@ -155,3 +155,35 @@ async def test_latest_entities_and_trip_websocket(hass, mock_client, hass_ws_cli
     assert (
         hass.states.get(entity_id(hass, "sensor", suffix="latest_top_speed_kmh")).state == "unknown"
     )
+
+
+def test_cloud_time_aliases_and_linked_bounds():
+    data = {
+        "trips": [{"id_trip": 9, "id_user_moto": 101, "duration_s": 30}],
+        "sessions": [
+            {
+                **SESSION,
+                "id_trip": 9,
+                "unix_time_ms_start": 1792342800000,
+                "unix_time_ms_end": 1792342830000,
+                "start_latitude": 38,
+            },
+            {
+                **SESSION,
+                "id_session": 2,
+                "id_trip": 9,
+                "startTimeMs": 1792343200000,
+                "stopTimeMs": 1792343260000,
+            },
+        ],
+    }
+    result = trip_summary(data, "101")
+    trip = result["rides"][0]
+    assert trip["start"] == result["details"]["9"][0]["start"]
+    assert trip["end"] == result["details"]["9"][1]["end"]
+    assert trip["start"] < trip["end"]
+    assert result["details"]["9"][1]["duration_s"] == 60
+    assert "start_latitude" not in str(result)
+    assert result["timing_diagnostics"]["dated_sessions"] == 2
+    data["sessions"][0]["unix_time_ms_start"] = 0
+    assert trip_summary(data, "101")["rides"][0]["start"] is None

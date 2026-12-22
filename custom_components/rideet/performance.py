@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
+from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 from .models import timestamp
@@ -101,12 +104,55 @@ def _maxima(rows: list[dict]) -> dict:
     }
 
 
-def _timing(row: dict) -> dict:
+# The cloud and local app use different word orders for timing columns.
+# Accept only timestamp components, never e.g. start_latitude or stop_speed.
+_TIME_WORDS = frozenset(
+    "trip session start started begin beginning first from stop stopped end ended finish last to "
+    "at time date datetime timestamp unix epoch utc ts ms s us milliseconds seconds".split()
+)
+_START = {"start", "started", "begin", "beginning", "first", "from"}
+_END = {"stop", "stopped", "end", "ended", "finish", "last", "to"}
+
+
+@lru_cache(maxsize=256)
+def _time_edge(key: str) -> str | None:
+    words = set(re.sub(r"([a-z])([A-Z])", r"\1_\2", key).lower().split("_"))
+    if not words <= _TIME_WORDS:
+        return None
+    if words & _START and not words & _END:
+        return "start"
+    if words & _END and not words & _START:
+        return "end"
+    return None
+
+
+def _timing(row: dict, columns: set[str]) -> dict:
     meters = _positive(row.get("distance_m"))
     duration = _positive(row.get("duration_s"))
+    edges = {"start": set(), "end": set()}
+    for key, raw in row.items():
+        edge = _time_edge(key)
+        if not edge:
+            # Only report timing-like schema labels, never their payloads.
+            if re.fullmatch(r"[a-zA-Z_]{1,48}", key) and re.search(
+                "time|date|duration|unix|epoch|_ms$|^ts_", key, re.I
+            ):
+                columns.add(key)
+            continue
+        columns.add(key)
+        value = timestamp(raw)
+        if value and "2000" <= value < "2100":
+            edges[edge].add(value)
+    start, end = [next(iter(options)) if len(options) == 1 else None for options in edges.values()]
+    if end and start and end < start:
+        end = None
+    if duration is None and (ms := _positive(row.get("duration_ms"))) is not None:
+        duration = ms / 1000
+    if duration is None and start and end:
+        duration = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
     return {
-        "start": timestamp(row.get("start_unix_time_ms")),
-        "end": timestamp(row.get("stop_unix_time_ms")),
+        "start": start,
+        "end": end,
         "distance_km": meters / 1000 if meters is not None else None,
         "duration_s": duration,
         "average_speed_kmh": number(meters / duration * 3.6)
@@ -137,9 +183,29 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
     maxima = _maxima(eligible)
     rides = []
     details = {}
+    trip_columns, session_columns = set(), set()
     for identifier, row in trips.items():
         members = groups[identifier]
         included = [session for session in members if _eligible(session)]
+        details[identifier] = sorted(
+            [
+                {
+                    **_timing(session, session_columns),
+                    **_maxima([session]),
+                    "eligible": _eligible(session),
+                }
+                for session in members
+            ],
+            key=lambda session: (session["start"] is None, session["start"] or ""),
+        )
+        timing = _timing(row, trip_columns)
+        # When only session times exist, use full, explicitly linked bounds.
+        # Riding duration cannot determine the end of a trip containing stops.
+        parts = details[identifier]
+        if parts and all(part["start"] for part in parts) and not timing["start"]:
+            timing["start"] = parts[0]["start"]
+        if parts and all(part["end"] for part in parts) and not timing["end"]:
+            timing["end"] = max(part["end"] for part in parts)
         title = row.get("title")
         rides.append(
             {
@@ -147,18 +213,11 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
                 "title": title.strip()[:120]
                 if isinstance(title, str) and title.strip()
                 else "Ride",
-                **_timing(row),
+                **timing,
                 **_maxima(included),
                 "session_count": len(members),
                 "eligible_count": len(included),
             }
-        )
-        details[identifier] = sorted(
-            [
-                {**_timing(session), **_maxima([session]), "eligible": _eligible(session)}
-                for session in members
-            ],
-            key=lambda session: (session["start"] is None, session["start"] or ""),
         )
     rides.sort(key=lambda ride: (ride["start"] or "", ride["id"]), reverse=True)
     records = {}
@@ -169,6 +228,18 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
                 records[key] = {"id": winner["id"], "start": winner["start"]}
 
     return {
+        "timing_diagnostics": {
+            "trip_fields": sorted(trip_columns),
+            "session_fields": sorted(session_columns),
+            "dated_trips": sum(ride["start"] is not None for ride in rides),
+            "trip_windows": sum(
+                bool(ride["start"] and ride["end"] and ride["end"] > ride["start"])
+                for ride in rides
+            ),
+            "dated_sessions": sum(
+                part["start"] is not None for parts in details.values() for part in parts
+            ),
+        },
         "trip_count": len(trips),
         "session_count": len(sessions),
         "linked_session_count": sum(map(len, groups.values())),

@@ -92,7 +92,7 @@ def websocket_vehicles(hass, connection, msg):
                 telemetry["trips"] = {
                     key: value
                     for key, value in telemetry["trips"].items()
-                    if key not in ("rides", "details")
+                    if key not in ("rides", "details", "timing_diagnostics")
                 }
             vehicles.append(
                 {
