@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0b5
+
+Accept either vehicle ID field for trips and sessions. Reject conflicting
+identifiers. The panel now distinguishes missing sessions, ineligible sessions
+and missing performance measurements. Recorded trips exposes per-bike session
+counts and recognized field names. Admin diagnostics compare incoming rows
+with matched records without storing raw responses or making extra requests.
+
 ## 0.3.0b4
 
 Group vehicle status, battery and GPS cards above the map controls. Filter

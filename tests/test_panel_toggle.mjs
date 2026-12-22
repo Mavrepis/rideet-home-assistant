@@ -45,3 +45,28 @@ test("raw GPS redraws all fixes and restores filtered bounds when unchecked", as
     assert.equal(panel._points.length, 5);
   }
 });
+
+test("performance distinguishes missing sessions, missing measurements and restricted access", () => {
+  const panel = new Panel();
+  const trips = {session_count: 0, performance_session_count: 0};
+  const telemetry = {trips, trips_status: "ok"};
+  const vehicle = {entry_id: "entry", vehicle_id: "101", telemetry};
+  panel._vehicles = [vehicle];
+  panel._selected = panel._key(vehicle);
+  panel.$("trips").replaceChildren = () => {};
+  const note = () => {
+    panel._renderPerformance();
+    return panel.$("performance-note").textContent;
+  };
+  assert.match(note(), /No cloud sessions matched/);
+  trips.session_count = 2;
+  assert.match(note(), /No sessions qualify/);
+  trips.performance_session_count = 1;
+  assert.match(note(), /no usable performance values/);
+  Object.assign(trips, {top_speed_kmh: 0, max_lean_degrees: 42, max_braking_g: 0.6});
+  assert.match(note(), /1 of 2 sessions.*3 of 4 measurements/);
+  assert.equal(panel.$("top-speed").textContent, "0 km/h");
+  assert.equal(panel.$("max-accel").textContent, "—");
+  telemetry.trips_status = "restricted";
+  assert.match(note(), /restricted.*last successful check/);
+});

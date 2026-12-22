@@ -31,13 +31,30 @@ def _maximum(rows: list[dict], *keys: str, absolute: bool = False) -> float | No
     return max(values) if values else None
 
 
+def _matches_vehicle(row: dict, vehicle_id: str) -> bool:
+    """Require a vehicle ID and agreement between all supplied aliases."""
+    identifiers = [
+        str(row[key]) for key in ("id_user_moto", "id_user_garage") if row.get(key) is not None
+    ]
+    return bool(identifiers) and all(identifier == vehicle_id for identifier in identifiers)
+
+
+_PERFORMANCE_FIELDS = (
+    "top_speed",
+    "max_pos_lean_angle",
+    "max_neg_lean_angle",
+    "max_acceleration",
+    "max_deceleration",
+)
+
+
 def trip_summary(data: dict, vehicle_id: str) -> dict:
     """Use each session once, respecting Rideet's exclude-from-max-values flag."""
     sessions = {
         str(row["id_session"]): row
         for row in data.get("sessions", [])
         if isinstance(row, dict)
-        and str(row.get("id_user_garage")) == vehicle_id
+        and _matches_vehicle(row, vehicle_id)
         and row.get("id_session") is not None
     }
     eligible = [
@@ -47,7 +64,7 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
         str(row["id_trip"]): row
         for row in data.get("trips", [])
         if isinstance(row, dict)
-        and str(row.get("id_user_garage")) == vehicle_id
+        and _matches_vehicle(row, vehicle_id)
         and row.get("id_trip") is not None
     }
     recent = []
@@ -70,6 +87,12 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
         "trip_count": len(trips),
         "session_count": len(sessions),
         "performance_session_count": len(eligible),
+        "excluded_session_count": sum(
+            row.get("exclude_from_max_values") in (1, "1", True) for row in sessions.values()
+        ),
+        "performance_fields": [
+            key for key in _PERFORMANCE_FIELDS if any(key in row for row in eligible)
+        ],
         "top_speed_kmh": _maximum(eligible, "top_speed"),
         "max_lean_degrees": _maximum(
             eligible, "max_pos_lean_angle", "max_neg_lean_angle", absolute=True
@@ -86,13 +109,7 @@ def battery_summary(rows: list, vehicle_id: str) -> dict | None:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        # The API calls the garage ID id_user_moto; the app renames it to
-        # id_user_garage in its local database. Retain the local-key alias,
-        # while rejecting missing, foreign or conflicting identifiers.
-        identifiers = [
-            str(row[key]) for key in ("id_user_moto", "id_user_garage") if row.get(key) is not None
-        ]
-        if not identifiers or any(identifier != vehicle_id for identifier in identifiers):
+        if not _matches_vehicle(row, vehicle_id):
             continue
         value = _positive(row.get("voltage_mv"))
         measured = timestamp(row.get("unix_time_ms"))

@@ -46,6 +46,17 @@ exposes 12.3 V with the original measurement date, while an empty trip diary
 still yields unknown performance values. These are simulated response tests;
 battery voltage and its dashboard display have since been confirmed on one live installation.
 
+## Trip and session matching (0.3.0b5)
+
+The trip parser now also accepts `id_user_moto` on individual rows. Its use
+on the battery endpoint is confirmed, while its use on the trip endpoint
+remains a hypothesis. A synthetic response using only that alias reproduces
+zero trips and unknown maxima on b4. The b5 HTTP fixture covers both the
+empty diary and the alternative identifier with all four measurements.
+No additional API requests are made. Compare the raw row counts in the admin
+diagnostics with the deduplicated counts for each bike before attributing
+missing readings to the account plan.
+
 ## Interpretation
 
 The Performance page computes maxima from the local `ra_sessions` table populated

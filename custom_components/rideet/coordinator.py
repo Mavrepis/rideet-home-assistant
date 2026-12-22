@@ -58,6 +58,8 @@ class RideetCoordinator(DataUpdateCoordinator[dict[str, VehicleState]]):
         self.client = client
         self.cache: dict[str, dict] = {}
         self.telemetry: dict[str, dict] = {}
+        # Account-wide counts belong only in admin diagnostics, never the vehicle panel.
+        self.trip_row_counts: dict[str, dict[str, int]] = {}
         self._next_telemetry = 0.0
         self.battery_red_below = entry.options.get(
             CONF_BATTERY_RED_BELOW, DEFAULT_BATTERY_RED_BELOW
@@ -138,6 +140,7 @@ class RideetCoordinator(DataUpdateCoordinator[dict[str, VehicleState]]):
         self._next_telemetry = time.monotonic() + 900
         checked = datetime.now(UTC).isoformat()
         groups = {vehicle.user_id for vehicle in vehicles if vehicle.user_id}
+        self.trip_row_counts.clear()
         for user_id in groups:
             try:
                 data = await self.client.async_trips(user_id)
@@ -155,6 +158,10 @@ class RideetCoordinator(DataUpdateCoordinator[dict[str, VehicleState]]):
                             self._optional_status(err)
                         )
             else:
+                self.trip_row_counts[user_id] = {
+                    "received_trips": len(data["trips"]),
+                    "received_sessions": len(data["sessions"]),
+                }
                 for vehicle in vehicles:
                     if vehicle.user_id == user_id:
                         self.telemetry.setdefault(vehicle.id, {}).update(

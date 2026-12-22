@@ -1,4 +1,4 @@
-import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b4";
+import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b5";
 import { batteryStatus } from "./battery-utils.js";
 
 let leafletPromise;
@@ -58,7 +58,7 @@ class RideetPanel extends HTMLElement {
     this._started = true;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
-      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b4">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b5">
       <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
       <main>
         <div id="error" class="notice error" role="alert" hidden></div>
@@ -200,7 +200,20 @@ class RideetPanel extends HTMLElement {
     value("battery-voltage", data.battery?.voltage, "V", 2);
     this.$("battery-time").textContent = data.battery?.measured_at ? `${data.battery_status !== "ok" ? "Last available · " : "Measured "}${this._format(data.battery.measured_at)}` : data.battery_status === "restricted" ? "Not available for this account" : "No voltage reported";
     this.$("telemetry-checked").textContent = data.trips_checked_at ? `Cloud checked ${this._format(data.trips_checked_at)}` : "";
-    this.$("performance-note").textContent = !v ? "Select a vehicle to see its rides." : ok ? summary.session_count ? `Summaries from ${summary.session_count.toLocaleString()} cloud sessions. Excluded sessions do not contribute to maxima. Detailed graphs require telemetry synced through the Rideet app. Summaries refresh every 15 minutes.` : "No cloud sessions are available yet. Sync ride data in the Rideet app; Performance may also depend on your device and enabled features." : data.trips_status === "restricted" ? "Rideet has restricted Performance data for this account. Check the enabled features in the Rideet app." : data.trips_status ? "Trip summaries are currently unavailable. Any values shown are the last available cloud summaries. Location tracking continues separately." : "Waiting for cloud summaries…";
+    const note = this.$("performance-note");
+    if (!v) note.textContent = "Select a vehicle to see its rides.";
+    else if (!data.trips_status) note.textContent = "Waiting for cloud summaries…";
+    else if (data.trips_status === "restricted") note.textContent = "Rideet restricted access to trip summaries. Check your account features. Any values shown are from the last successful check.";
+    else if (!ok) note.textContent = "Trip summaries are unavailable. Any values shown are from the last successful check.";
+    else if (!summary.session_count) note.textContent = "No cloud sessions matched this bike. If the Rideet app shows rides, check the integration diagnostics.";
+    else if (!summary.performance_session_count) note.textContent = "No sessions qualify for performance records. Check the excluded and unclassified counts in the integration diagnostics.";
+    else {
+      const maxima = [summary.top_speed_kmh, summary.max_lean_degrees, summary.max_acceleration_g, summary.max_braking_g];
+      const count = maxima.filter(Number.isFinite).length;
+      note.textContent = count
+        ? `${summary.performance_session_count.toLocaleString()} of ${summary.session_count.toLocaleString()} sessions qualify for records. ${count} of 4 measurements available.`
+        : "Sessions matched this bike, but Rideet supplied no usable performance values. Check the enabled features and ride sync in the Rideet app.";
+    }
     const body = this.$("trips");
     body.replaceChildren();
     for (const trip of summary.recent_trips || []) {

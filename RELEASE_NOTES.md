@@ -1,6 +1,9 @@
-# Rideet for Home Assistant 0.3.0b4
+# Rideet for Home Assistant 0.3.0b5
 
-The map now filters likely parked GPS drift. **Show raw GPS** marks each displayed fix in purple and shows the fix count. The vehicle, battery and GPS cards sit above the map controls.
+This beta accepts both vehicle ID formats for trips and performance records.
+If rides still appear only in the Rideet app, compare the received and matched
+counts in Rideet's Home Assistant diagnostics. The panel shows which summary
+data is available. The integration respects account restrictions.
 
 - Configure your Rideet account in Home Assistant, including email verification
   when required. Renewable sessions avoid saving the account password.
@@ -14,7 +17,7 @@ The map now filters likely parked GPS drift. **Show raw GPS** marks each display
 
 Requires Home Assistant Core 2026.10.0 or newer. Install
 `https://github.com/Mavrepis/rideet-home-assistant` as an **Integration** under
-HACS **Custom repositories**, select **main** or **0.3.0b4**, and restart Home Assistant.
+HACS **Custom repositories**, select **main** or **0.3.0b5**, and restart Home Assistant.
 Then add **Rideet** under **Settings → Devices & services**.
 
 Upgrading from a manual beta: HACS manages the same `custom_components/rideet`
