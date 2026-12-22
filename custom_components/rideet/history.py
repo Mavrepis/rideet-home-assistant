@@ -1,6 +1,8 @@
 """Bounded history of reported GPS fixes, independent of Recorder sampling."""
 
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, timedelta
+from operator import itemgetter
 
 from .const import MAX_HISTORY_POINTS
 from .models import normalize_position, timestamp
@@ -37,12 +39,28 @@ def merge_history(
     ]
 
 
+def _bounds(points: list[dict], start: str, end: str) -> tuple[int, int]:
+    """Inclusive UTC interval in the time-sorted archive returned by merge_history."""
+    when = itemgetter("location_time")
+    return bisect_left(points, start, key=when), bisect_right(points, end, key=when)
+
+
+def gps_count(points: list[dict], row: dict) -> int:
+    """Trips and sessions already have normalized UTC timestamps."""
+    start, end = row.get("start"), row.get("end")
+    if not start or not end or start >= end:
+        return 0
+    left, right = _bounds(points, start, end)
+    return right - left
+
+
 def history_window(points: list[dict], start: str, end: str, limit: int) -> dict:
     """Return a bounded display sample; retain the full local archive separately."""
     start, end = timestamp(start), timestamp(end)
     if not start or not end or start > end:
         raise ValueError("Invalid history interval")
-    filtered = [p for p in points if start <= p["location_time"] <= end]
+    left, right = _bounds(points, start, end)
+    filtered = points[left:right]
     count = len(filtered)
     if count > limit:
         filtered = [filtered[round(i * (count - 1) / (limit - 1))] for i in range(limit)]

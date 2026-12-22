@@ -3,6 +3,8 @@
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .history import gps_count
+
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict:
     """Omit account, vehicle and session identifiers, locations and measurements."""
@@ -18,6 +20,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             report.update(coordinator.trip_row_counts.get(state.vehicle.user_id, {}))
             summary = item["trips"]
             report["timing"] = summary["timing_diagnostics"]
+            points = coordinator.cache.get(vehicle_id, {}).get("history", [])
+            report["trips_with_gps"] = sum(gps_count(points, ride) > 0 for ride in summary["rides"])
+            report["sessions_with_gps"] = sum(
+                gps_count(points, session) > 0
+                for group in summary["details"].values()
+                for session in group
+            )
             report["matched_trips"] = summary["trip_count"]
             report["matched_sessions"] = summary["session_count"]
             report["linked_sessions"] = summary["linked_session_count"]

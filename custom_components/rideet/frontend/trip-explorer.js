@@ -37,6 +37,7 @@ export const explorerMarkup = `
           <div class="ride-head"><h3>Compare rides</h3><select aria-label="Compare rides by" id="measure">
             ${Object.entries(metrics).map(([key,[name]]) => `<option value="${key}">${name}</option>`).join("")}
           </select></div>
+          <div class="muted chart-context">One bar per trip on this page · Ordered by start date</div>
           <div class="chart-readout" id="chart-value"></div>
           <div class="chart" id="ride-chart" role="group" aria-label="Trips, oldest to newest"></div>
           <div class="ride-head muted"><span id="chart-first"></span><span id="chart-last"></span></div>
@@ -44,7 +45,8 @@ export const explorerMarkup = `
         <section class="ride-card ride-focus" id="ride-focus" tabindex="-1" aria-labelledby="ride-name">
           <div class="ride-head">
             <div class="ride-title"><span class="eyebrow" id="ride-date"></span><h2 id="ride-name"></h2></div>
-            <button id="ride-map" class="show-map">View on map ↗</button>
+            <button id="ride-map" class="show-map" hidden>View on map ↗</button>
+            <small id="ride-no-gps" hidden>No saved GPS fixes</small>
           </div>
           <div id="ride-facts" class="facts"></div>
           <div id="ride-max" class="maxima"></div>
@@ -89,6 +91,12 @@ export function windowForRide(ride) {
   return Number.isFinite(start) && end > start ? [ride.start, ride.end] : null;
 }
 
+export function mapLabel(row, session = false) {
+  if (!windowForRide(row) || !Number.isInteger(row.gps_count) || row.gps_count < 1) return "";
+  if (row.gps_count === 1) return "View GPS point ↗";
+  return session ? "View session on map ↗" : "View on map ↗";
+}
+
 function el(tag, label, cls) {
   const node = document.createElement(tag);
   if (label != null) node.textContent = label;
@@ -120,6 +128,21 @@ export class TripExplorer {
     return new Date(iso).toLocaleDateString(this.locale, {timeZone:this.panel._zone,
       day:"numeric", month:"short", year:short ? undefined : "numeric"});
   }
+  range(row, compact = false, includeTime = false) {
+    if (!row.start) return "Undated";
+    if (!windowForRide(row) || this.date(row.start) === this.date(row.end)) {
+      return includeTime ? this.panel._format(row.start) : this.date(row.start, compact);
+    }
+    const format = new Intl.DateTimeFormat(this.locale, {
+      timeZone:this.panel._zone, day:"numeric", month:"short", year:"numeric"
+    });
+    const first = new Date(row.start), last = new Date(row.end);
+    if (compact && format.formatToParts(first).find(p => p.type === "year")?.value ===
+        format.formatToParts(last).find(p => p.type === "year")?.value) {
+      return this.date(row.start,true) + " – " + this.date(row.end,true);
+    }
+    return format.formatRange(first, last);
+  }
   value(row,key) { return metric(row, key, this.locale); }
 
   reset() {
@@ -144,7 +167,7 @@ export class TripExplorer {
       const record = valid && data.trips?.records?.[key];
       const button = this.$("record-" + id);
       button.disabled = !record;
-      this.$("source-" + id).textContent = record ? "Trip · " + this.date(record.start) + "  ↗" : "No linked trip";
+      this.$("source-" + id).textContent = record ? "Trip · " + this.range(record) + "  ↗" : "No linked trip";
       button.onclick = record ? () => this.load({trip_id:record.id}, true) : null;
     }
     if (!valid || !data.trips?.trip_count) {
@@ -153,8 +176,9 @@ export class TripExplorer {
       return;
     }
     if (this.panel._view !== "rides") return;
-    if (force || this.snapshot !== data.trips_checked_at) {
-      this.snapshot = data.trips_checked_at;
+    const snapshot = JSON.stringify([data.trips_checked_at, v.history_count, v.position?.location_time]);
+    if (force || this.snapshot !== snapshot) {
+      this.snapshot = snapshot;
       this.load(this.ride ? {trip_id:this.ride.id, session_offset:this.page.session_offset} : {});
     }
   }
@@ -176,6 +200,8 @@ export class TripExplorer {
       const page = await this.panel._hass.callWS({type:"rideet/trips",entry_id:v.entry_id,
         vehicle_id:v.vehicle_id,limit:size,...params});
       if (request !== this.serial || !this.panel.isConnected) return;
+      const keepOpen = this.page && this.page.selected === page.selected && this.page.session_offset === page.session_offset
+        ? [...this.$("sessions").children].map(node => node.open) : [];
       this.page = page;
       this.message(this.ride ? "" : "No rides available.");
       root.hidden = !this.ride;
@@ -183,6 +209,9 @@ export class TripExplorer {
       this.library();
       this.chart();
       this.detail();
+      for (const [i,node] of [...this.$("sessions").children].entries()) {
+        if (keepOpen[i]) node.open = true;
+      }
       if (focus) {
         this.$("ride-focus").focus({preventScroll:true});
         this.$("ride-focus").scrollIntoView({block:"nearest"});
@@ -214,8 +243,7 @@ export class TripExplorer {
       const row = el("button",null,"ride-row");
       row.setAttribute("aria-pressed",String(ride.id === selected));
       const info = el("span");
-      const spansDays = ride.end && this.date(ride.start) !== this.date(ride.end);
-      const dates = spansDays ? this.date(ride.start,true) + " – " + this.date(ride.end) : this.panel._format(ride.start);
+      const dates = this.range(ride,false,true);
       info.append(el("strong",ride.title),el("small",dates));
       const stats = el("span");
       stats.append(el("strong",this.value(ride,"distance_km")),el("small",duration(ride.duration_s)));
@@ -230,16 +258,16 @@ export class TripExplorer {
     const rows = [...this.page.rides].reverse();
     const max = Math.max(0,...rows.map(r => r[key] ?? 0));
     const read = row => {
-      this.$("chart-value").textContent = this.panel._format(row.start) + "   ·   " + this.value(row,key);
+      this.$("chart-value").textContent = this.range(row,false,true) + " · " + this.value(row,key) + (row.session_count > 1 ? " · " + row.session_count.toLocaleString(this.locale) + " sessions" : "");
     };
     read(this.ride);
-    this.$("chart-first").textContent = this.date(rows[0].start, true);
-    this.$("chart-last").textContent = rows.length > 1 ? this.date(rows.at(-1).start, true) : "";
+    this.$("chart-first").textContent = this.range(rows[0], true);
+    this.$("chart-last").textContent = rows.length > 1 ? this.range(rows.at(-1), true) : "";
     this.$("ride-chart").replaceChildren(...rows.map(row => {
       const bar = el("button",null,"chart-bar");
       const value = row[key];
       const formatted = this.value(row,key);
-      bar.title = `${this.panel._format(row.start)} · ${row.title} · ${formatted}`;
+      bar.title = `${this.range(row,false,true)} · ${row.title} · ${formatted}`;
       bar.setAttribute("aria-label",bar.title);
       bar.setAttribute("aria-pressed",String(row.id === this.ride.id));
       const fill = el("span");
@@ -281,8 +309,11 @@ export class TripExplorer {
     const start = this.panel._format(row.start);
     const end = windowForRide(row) && this.panel._format(row.end);
     this.$("ride-date").textContent = end ? start + " – " + end : start;
-    this.$("ride-map").disabled = !windowForRide(row);
-    this.$("ride-map").title = windowForRide(row) ? "Show GPS fixes during this ride" : "This ride has no complete time window";
+    const label = mapLabel(row);
+    this.$("ride-map").hidden = !label;
+    this.$("ride-map").textContent = label;
+    this.$("ride-map").title = label ? row.gps_count.toLocaleString(this.locale) + (row.gps_count === 1 ? " saved GPS fix" : " saved GPS fixes") : "";
+    this.$("ride-no-gps").hidden = !!label;
     this.facts(this.$("ride-facts"),row,["distance_km","duration_s","average_speed_kmh"]);
     this.facts(this.$("ride-max"),row,records.map(([key]) => key));
     this.$("lean-values").textContent = "Lean   " + this.lean(row);
@@ -306,10 +337,13 @@ export class TripExplorer {
       const stats = el("div",null,"maxima");
       this.facts(stats,session,records.map(([key]) => key));
       item.append(heading,stats,el("p","Lean  "+this.lean(session)+"   ·   Average speed  "+this.value(session,"average_speed_kmh"),"hint"));
-      if (windowForRide(session)) {
-        const map = el("button","View session on map ↗","secondary");
+      const action = mapLabel(session,true);
+      if (action) {
+        const map = el("button",action,"secondary");
         map.onclick = () => this.panel.showRideMap({...session,title:"Session " + (offset+i+1)},map);
         item.append(map);
+      } else {
+        item.append(el("p","No saved GPS fixes during this session.","hint"));
       }
       return item;
     }));

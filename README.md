@@ -120,7 +120,7 @@ vehicle ID, entity ID, or stored location history.
 Open **Rideet → Trips & records**. Choose a ride, a chart bar or a dated record
 to inspect a trip. Use **Older**, **Newer** or the page picker to browse the full
 cloud diary, 12 rides at a time. The chart compares that page from oldest to
-newest. Choose a measurement to change the chart. Each dated record opens the
+newest by start date. Each bar covers one full trip. Multi-day labels show both dates. Choose a measurement to change the chart. Each dated record opens the
 newest linked trip that reached that value. Unlinked records stay visible.
 
 Expand a session to see its measurements and open its individual GPS window.
@@ -134,7 +134,10 @@ stops. Each maximum uses eligible sessions only. Missing data stays unknown.
 
 **View on map** filters the local GPS archive to the recorded start and end.
 Use **Back to trip** to return or **Clear filter** to restore normal map controls.
-Some rides have no time window or fall outside the GPS retention period.
+Trip and session map buttons appear only when the local tracker archive has
+fixes inside that exact interval. A single fix is labeled **View GPS point**.
+A long trip can contain parked fixes between sessions, even when individual
+sessions have no saved positions. Earlier trips may predate the GPS archive.
 This view cannot reconstruct the exact route between reported fixes.
 
 The newest dated trip supplies distance, duration, average speed, top speed,

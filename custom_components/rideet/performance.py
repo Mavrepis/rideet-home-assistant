@@ -225,7 +225,7 @@ def trip_summary(data: dict, vehicle_id: str) -> dict:
         if maxima[key] is not None:
             winner = next((ride for ride in rides if ride[key] == maxima[key]), None)
             if winner:
-                records[key] = {"id": winner["id"], "start": winner["start"]}
+                records[key] = {"id": winner["id"], "start": winner["start"], "end": winner["end"]}
 
     return {
         "timing_diagnostics": {

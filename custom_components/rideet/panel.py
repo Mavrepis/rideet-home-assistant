@@ -11,7 +11,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
-from .history import history_window
+from .history import gps_count, history_window
 from .models import timestamp
 from .performance import trip_page
 
@@ -184,4 +184,11 @@ def websocket_trips(hass, connection, msg):
     except ValueError:
         connection.send_error(msg["id"], "not_found", "Trip no longer available")
         return
+    # Availability follows current GPS retention, independent of trip polling.
+    # Return counts only. Avoid mutating cached rows or preloading coordinates.
+    points = coordinator.cache.get(vehicle_id, {}).get("history", [])
+    for collection in ("rides", "sessions"):
+        page[collection] = [
+            {**row, "gps_count": gps_count(points, row)} for row in page[collection]
+        ]
     connection.send_result(msg["id"], page)

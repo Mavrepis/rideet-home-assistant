@@ -274,6 +274,8 @@ async def test_diagnostics_limit_account_counts_to_admin_report(hass, mock_clien
                 "matched_trips": 1,
                 "matched_sessions": 3,
                 "linked_sessions": 0,
+                "trips_with_gps": 0,
+                "sessions_with_gps": 0,
                 "timing": {
                     "trip_fields": ["duration_s", "start_unix_time_ms", "stop_unix_time_ms"],
                     "session_fields": [],

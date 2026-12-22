@@ -15,7 +15,13 @@ from .test_performance import SESSION, TRIP
 def snapshot():
     return {
         "trips": [
-            {**TRIP, "id_trip": 10, "start_unix_time_ms": 1792242800000, "duration_s": 0},
+            {
+                **TRIP,
+                "id_trip": 10,
+                "start_unix_time_ms": 1792242800000,
+                "stop_unix_time_ms": 1792242810000,
+                "duration_s": 0,
+            },
             {**TRIP, "id_user_moto": "101", "distance_m": 12000, "duration_s": 1800},
             {**TRIP, "id_trip": 11, "id_user_garage": 202},
         ],
@@ -63,6 +69,7 @@ def test_multi_session_trip_records_and_average():
     assert summary["linked_session_count"] == 4
     assert summary["records"]["top_speed_kmh"]["id"] == "10"
     assert summary["records"]["max_lean_degrees"]["id"] == "9"
+    assert summary["records"]["max_lean_degrees"]["end"] == latest["end"]
     assert summary["records"]["max_acceleration_g"]["id"] == "9"
     assert summary["details"]["9"][-1]["eligible"] is False
     assert "private" not in str(summary)
@@ -133,8 +140,18 @@ async def test_latest_entities_and_trip_websocket(hass, mock_client, hass_ws_cli
         "vehicle_id": "101",
         "trip_id": "9",
     }
+    cache = entry.runtime_data.cache["101"]
+    selected = entry.runtime_data.telemetry["101"]["trips"]
+    cache["history"] = [
+        {"location_time": selected["rides"][0]["start"], "latitude": 38, "longitude": 24}
+    ]
     await ws.send_json(msg)
     response = await ws.receive_json()
+    assert response["result"]["rides"][0]["gps_count"] == 1
+    assert response["result"]["rides"][1]["gps_count"] == 0
+    assert all(s["gps_count"] == 0 for s in response["result"]["sessions"])
+    assert "gps_count" not in selected["rides"][0]
+    assert "latitude" not in str(response)
     assert response["success"]
     assert len(response["result"]["sessions"]) == 3
     assert "private" not in str(response)

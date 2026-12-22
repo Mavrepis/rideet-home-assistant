@@ -174,3 +174,7 @@ main {max-width:1450px}
 #session-title {scroll-margin-top:16px}
 #sessions details > button {margin:0 0 14px}
 #sessions summary:focus-visible {outline:2px solid var(--rideet-accent)}
+
+.chart-context {margin-top:5px}
+#chart-value {line-height:1.55}
+#chart-last {text-align:right;margin-left:auto}

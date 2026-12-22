@@ -1,4 +1,4 @@
-import { TripExplorer, explorerMarkup, recordMarkup, windowForRide } from "./trip-explorer.js?v=0.3.0b6";
+import { TripExplorer, explorerMarkup, recordMarkup, windowForRide, mapLabel } from "./trip-explorer.js?v=0.3.0b6";
 import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b6";
 import { batteryStatus } from "./battery-utils.js";
 
@@ -197,7 +197,7 @@ class RideetPanel extends HTMLElement {
 
   showRideMap(ride, returnTarget = null) {
     const interval = windowForRide(ride);
-    if (!interval) return;
+    if (!interval || !mapLabel(ride)) return;
     this._returnTarget = returnTarget;
     this._rideWindow = interval;
     this.$("ride-filter").hidden = false;
