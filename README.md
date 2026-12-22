@@ -123,7 +123,10 @@ cloud diary, 12 rides at a time. The chart compares that page from oldest to
 newest. Choose a measurement to change the chart. Each dated record opens the
 newest linked trip that reached that value. Unlinked records stay visible.
 
-Expand a session to see its measurements. Lean uses sensor signs by default.
+Expand a session to see its measurements and open its individual GPS window.
+On long trips, choose a session range or select **Latest** to jump to the last
+page. Trip sensors describe the complete Rideet trip, even if it spans months.
+Record card dates refer to the start of the linked trip. Lean uses sensor signs by default.
 Choose which sign represents left for this installation if you know the
 orientation. This is a temporary display setting and resets on a bike change.
 Average speed divides reported distance by reported duration, which may include

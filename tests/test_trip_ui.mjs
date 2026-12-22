@@ -57,11 +57,11 @@ test("mobile and desktop trip layout, record navigation and map handoff",
             const root = host.attachShadow({mode:"open"});
             root.innerHTML = '<style>'+ ${JSON.stringify(read("rideet-panel.css"))} +'</style><main><section class="performance"><div class="records">'+recordMarkup+'</div>'+explorerMarkup+'</section></main>';
             const $ = id => root.getElementById(id);
-            const rides = Array.from({length:12},(_,i)=>({id:String(i),title:"Test ride to the mountains "+i,start:"2026-10-12T10:00:00Z",end:"2026-10-12T11:00:00Z",duration_s:3600,distance_km:12.4,top_speed_kmh:120-i,session_count:1,eligible_count:1}));
+            const rides = Array.from({length:12},(_,i)=>({id:String(i),title:"Test ride to the mountains "+i,start:"2026-10-12T10:00:00Z",end:"2026-10-12T11:00:00Z",duration_s:3600,distance_km:12.4,top_speed_kmh:120-i,session_count:405,eligible_count:405}));
             const telemetry = {trips_status:"ok",trips_checked_at:"now",trips:{trip_count:12,records:{top_speed_kmh:{id:"0",start:rides[0].start}}}};
             let opened;
             const panel = {$,isConnected:true,_view:"rides",_zone:"UTC",_key:()=>"bike",_format:t=>t,_vehicle:{telemetry},showRideMap:r=>{opened=r;},
-              _hass:{callWS:async p=>({offset:0,rides,total:12,selected:p.trip_id||"0",session_offset:0,sessions:[{...rides[0],eligible:true}]})}};
+              _hass:{callWS:async p=>({offset:0,rides,total:12,selected:p.trip_id||"0",session_offset:p.session_offset||0,sessions:[{...rides[0],eligible:true}]})}};
             const app = new TripExplorer(panel);
             for (const width of [1280,768,390,320]) {
               host.style.width=width+"px";
@@ -73,6 +73,12 @@ test("mobile and desktop trip layout, record navigation and map handoff",
               if (!$("ride-name").textContent.endsWith("4")) throw Error("selection");
               $("ride-map").click();
               if (opened.id!=="4") throw Error("map");
+              $("session-latest").click();
+              await Promise.resolve();
+              if (app.page.session_offset!==400) throw Error("jump to last session page");
+              $("sessions").querySelector("summary").click();
+              $("sessions").querySelector("button").click();
+              if (opened.title!=="Session 401") throw Error("session map");
               $("record-top-speed").click();
               await Promise.resolve();
               if (app.ride.id!=="0" || !$("sessions").childElementCount || $("ride-chart").childElementCount!==12) throw Error("record");

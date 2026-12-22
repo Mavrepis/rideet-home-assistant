@@ -54,8 +54,15 @@ export const explorerMarkup = `
             </select>
           </div>
           <div class="ride-head"><h3 id="session-title">Sessions</h3><span id="session-count" class="muted"></span></div>
-          <p id="session-hint" class="hint"></p><div id="sessions"></div>
-          <div id="session-pager" class="paging"><button class="secondary" id="session-prev">Previous</button><span id="session-page"></span><button class="secondary" id="session-next">Next</button></div>
+          <p id="session-hint" class="hint"></p>
+          <div id="session-pager" class="paging">
+            <button class="secondary" id="session-prev" aria-label="Previous sessions">‹</button>
+            <select id="session-page" aria-label="Session range"></select>
+            <button class="secondary" id="session-next" aria-label="Next sessions">›</button>
+            <button class="secondary" id="session-latest">Latest</button>
+          </div>
+          <div id="sessions"></div>
+
         </section>
       </div>
     </div>
@@ -97,8 +104,10 @@ export class TripExplorer {
     this.$("ride-page").onchange = e => this.load({offset:Number(e.target.value)});
     this.$("older").onclick = () => this.load({offset:this.page.offset + size});
     this.$("newer").onclick = () => this.load({offset:this.page.offset - size});
-    this.$("session-prev").onclick = () => this.sessions(-25);
-    this.$("session-next").onclick = () => this.sessions(25);
+    this.$("session-prev").onclick = () => this.sessions(this.page.session_offset - 25);
+    this.$("session-next").onclick = () => this.sessions(this.page.session_offset + 25);
+    this.$("session-page").onchange = e => this.sessions(Number(e.target.value));
+    this.$("session-latest").onclick = () => this.sessions(Math.floor((this.ride.session_count - 1) / 25) * 25);
     this.$("measure").onchange = () => this.chart();
     this.$("lean-side").onchange = () => this.detail();
     this.$("ride-map").onclick = () => this.panel.showRideMap(this.ride);
@@ -135,7 +144,7 @@ export class TripExplorer {
       const record = valid && data.trips?.records?.[key];
       const button = this.$("record-" + id);
       button.disabled = !record;
-      this.$("source-" + id).textContent = record ? this.date(record.start) + "  ↗" : "No linked trip";
+      this.$("source-" + id).textContent = record ? "Trip · " + this.date(record.start) + "  ↗" : "No linked trip";
       button.onclick = record ? () => this.load({trip_id:record.id}, true) : null;
     }
     if (!valid || !data.trips?.trip_count) {
@@ -205,7 +214,9 @@ export class TripExplorer {
       const row = el("button",null,"ride-row");
       row.setAttribute("aria-pressed",String(ride.id === selected));
       const info = el("span");
-      info.append(el("strong",ride.title),el("small",this.panel._format(ride.start)));
+      const spansDays = ride.end && this.date(ride.start) !== this.date(ride.end);
+      const dates = spansDays ? this.date(ride.start,true) + " – " + this.date(ride.end) : this.panel._format(ride.start);
+      info.append(el("strong",ride.title),el("small",dates));
       const stats = el("span");
       stats.append(el("strong",this.value(ride,"distance_km")),el("small",duration(ride.duration_s)));
       row.append(info,stats);
@@ -242,8 +253,9 @@ export class TripExplorer {
     }));
   }
 
-  sessions(step) {
-    this.load({trip_id:this.ride.id,session_offset:this.page.session_offset + step});
+  async sessions(offset) {
+    await this.load({trip_id:this.ride.id,session_offset:offset});
+    if (this.ride) this.$("session-title").scrollIntoView({block:"start"});
   }
 
   facts(target,row,keys) {
@@ -266,7 +278,9 @@ export class TripExplorer {
     const row = this.ride;
     const {sessions,session_offset:offset} = this.page;
     this.$("ride-name").textContent = row.title;
-    this.$("ride-date").textContent = this.panel._format(row.start);
+    const start = this.panel._format(row.start);
+    const end = windowForRide(row) && this.panel._format(row.end);
+    this.$("ride-date").textContent = end ? start + " – " + end : start;
     this.$("ride-map").disabled = !windowForRide(row);
     this.$("ride-map").title = windowForRide(row) ? "Show GPS fixes during this ride" : "This ride has no complete time window";
     this.facts(this.$("ride-facts"),row,["distance_km","duration_s","average_speed_kmh"]);
@@ -278,7 +292,12 @@ export class TripExplorer {
     this.$("session-pager").hidden = row.session_count <= 25;
     this.$("session-prev").disabled = offset === 0;
     this.$("session-next").disabled = offset + sessions.length >= row.session_count;
-    this.$("session-page").textContent = `${offset+1}–${offset+sessions.length}`;
+    this.$("session-latest").disabled = this.$("session-next").disabled;
+    const ranges = Array.from({length:Math.ceil(row.session_count / 25)}, (_,i) =>
+      new Option((i*25+1) + "–" + Math.min((i+1)*25,row.session_count),String(i*25)));
+    this.$("session-page").replaceChildren(...ranges);
+    this.$("session-page").value = String(offset);
+    this.$("session-title").textContent = "Sessions · " + row.session_count;
     this.$("sessions").replaceChildren(...sessions.map((session,i) => {
       const item = el("details");
       const heading = el("summary");
@@ -287,6 +306,11 @@ export class TripExplorer {
       const stats = el("div",null,"maxima");
       this.facts(stats,session,records.map(([key]) => key));
       item.append(heading,stats,el("p","Lean  "+this.lean(session)+"   ·   Average speed  "+this.value(session,"average_speed_kmh"),"hint"));
+      if (windowForRide(session)) {
+        const map = el("button","View session on map ↗","secondary");
+        map.onclick = () => this.panel.showRideMap({...session,title:"Session " + (offset+i+1)},map);
+        item.append(map);
+      }
       return item;
     }));
   }

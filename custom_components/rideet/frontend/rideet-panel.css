@@ -168,3 +168,9 @@ main {max-width:1450px}
   #ride-list {max-height:204px}
   .chart {height:84px}
 }
+
+#session-pager {padding:12px 0 0}
+#session-pager button {min-width:36px}
+#session-title {scroll-margin-top:16px}
+#sessions details > button {margin:0 0 14px}
+#sessions summary:focus-visible {outline:2px solid var(--rideet-accent)}

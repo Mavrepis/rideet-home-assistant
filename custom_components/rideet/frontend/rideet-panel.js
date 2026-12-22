@@ -93,10 +93,17 @@ class RideetPanel extends HTMLElement {
     this._explorer = new TripExplorer(this);
     this._view = "map";
     this.$("to-map").onclick = () => this.view("map");
-    this.$("to-rides").onclick = () => this.view("rides");
+    this.$("to-rides").onclick = () => {
+      this.view("rides");
+      if (this._rideWindow) { this.clearRide(); this._history(true); }
+    };
     this.$("back-to-trip").onclick = () => {
       this.view("rides");
-      this.$("ride-focus").scrollIntoView({block:"nearest"});
+      const target = this._returnTarget?.isConnected ? this._returnTarget : this.$("ride-focus");
+      this.clearRide();
+      this._history(true);
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest"});
     };
     this.$("clear-trip").onclick = () => { this.clearRide(); this._history(true); };
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {timeZone: this._zone, year: "numeric", month: "2-digit", day: "2-digit"}).formatToParts(new Date()).map(p => [p.type, p.value]));
@@ -181,15 +188,17 @@ class RideetPanel extends HTMLElement {
   }
 
   clearRide() {
+    this._returnTarget = null;
     this._rideWindow = null;
     this.$("ride-filter").hidden = true;
     this.$("range").disabled = this.$("day").disabled = false;
     this.$("current").disabled = false;
   }
 
-  showRideMap(ride) {
+  showRideMap(ride, returnTarget = null) {
     const interval = windowForRide(ride);
     if (!interval) return;
+    this._returnTarget = returnTarget;
     this._rideWindow = interval;
     this.$("ride-filter").hidden = false;
     this.$("filter-title").textContent = ride.title + " · " + interval.map(t => this._format(t)).join(" — ");
