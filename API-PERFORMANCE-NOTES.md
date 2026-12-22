@@ -57,6 +57,17 @@ No additional API requests are made. Compare the raw row counts in the admin
 diagnostics with the deduplicated counts for each bike before attributing
 missing readings to the account plan.
 
+## Trip explorer (0.3.0b6)
+
+Version 0.3.0b5 confirmed trip counts and overall records on a live installation.
+Use the explicitly linked session and trip IDs from `tripsSessionsLinks` or a
+direct session `id_trip`. Ignore contradictory membership and never infer links
+from timestamps. The all-time reducer still includes eligible unlinked sessions.
+The latest trip is selected by start time. Ride and session projections exclude
+file URLs, coordinates and raw API rows. The tracker-authorized `rideet/trips`
+command returns at most 50 trip summaries and 25 selected session details per
+request. The vehicle list contains aggregate counts and record links only.
+
 ## Interpretation
 
 The Performance page computes maxima from the local `ra_sessions` table populated
@@ -76,8 +87,7 @@ millisecond fields and retain UTC/HA timezone handling.
 Missing values are not zero. Non-finite numbers and booleans are rejected. A
 valid zero remains zero. Session/trip IDs are deduplicated, and foreign garage
 rows are discarded. A battery reading requires a valid measurement date and
-matching garage ID. Summaries refresh every 15 minutes; only the latest 100 trip
-rows are included in the authenticated dashboard response.
+matching garage ID. Summaries refresh every 15 minutes; trip details are paginated in 0.3.0b6.
 
 ## Implemented in 0.3.0b1
 
@@ -102,5 +112,5 @@ This integration does not activate Drag Mode, start streaming, wake the tracker,
 change calibration, enable subscriptions, or bypass feature restrictions.
 
 If all new data is absent, first compare the Rideet app's cloud trip diary and
-completed sync state. Trip and performance summaries still require live account validation. Do not share passwords, tokens, HA storage files, or raw
+completed sync state. Check the linked session count if individual records are missing. Do not share passwords, tokens, HA storage files, or raw
 trip responses; they can contain private locations and session-file URLs.

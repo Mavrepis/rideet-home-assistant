@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             summary = item["trips"]
             report["matched_trips"] = summary["trip_count"]
             report["matched_sessions"] = summary["session_count"]
+            report["linked_sessions"] = summary["linked_session_count"]
             report["eligible_sessions"] = summary["performance_session_count"]
             report["excluded_sessions"] = summary["excluded_session_count"]
             report["unclassified_sessions"] = (

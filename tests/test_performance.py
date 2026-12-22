@@ -51,8 +51,8 @@ def test_vehicle_filtering_deduplication_and_exclusions():
     assert result["max_lean_degrees"] == 42
     assert result["max_acceleration_g"] == 0.65
     assert result["max_braking_g"] == 0.82
-    assert result["recent_trips"][0]["distance_km"] == 12.345
-    assert result["recent_trips"][0]["duration_s"] == 3200
+    assert result["rides"][0]["distance_km"] == 12.345
+    assert result["rides"][0]["duration_s"] == 3200
 
 
 def test_empty_missing_and_zero_values_are_distinct():
@@ -215,7 +215,7 @@ def test_trip_and_session_vehicle_aliases(ids, matches):
     assert result["trip_count"] == result["session_count"] == int(matches)
     assert result["top_speed_kmh"] == (120 if matches else None)
     assert bool(result["performance_fields"]) is matches
-    assert bool(result["recent_trips"]) is matches
+    assert bool(result["rides"]) is matches
 
 
 def test_partial_performance_and_duplicate_aliases():
@@ -273,6 +273,7 @@ async def test_diagnostics_limit_account_counts_to_admin_report(hass, mock_clien
                 "received_sessions": 4,
                 "matched_trips": 1,
                 "matched_sessions": 3,
+                "linked_sessions": 0,
                 "eligible_sessions": 1,
                 "excluded_sessions": 1,
                 "unclassified_sessions": 1,

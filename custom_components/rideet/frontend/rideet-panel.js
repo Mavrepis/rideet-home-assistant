@@ -1,4 +1,5 @@
-import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b5";
+import { TripExplorer, explorerMarkup, recordMarkup, windowForRide } from "./trip-explorer.js?v=0.3.0b6";
+import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b6";
 import { batteryStatus } from "./battery-utils.js";
 
 let leafletPromise;
@@ -38,6 +39,8 @@ class RideetPanel extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._timer);
+    this._explorer?.reset();
+    this._rideWindow = null;
     this._request++;
     this._observer?.disconnect();
     this._map?.remove();
@@ -58,42 +61,50 @@ class RideetPanel extends HTMLElement {
     this._started = true;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
-      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b5">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b6">
       <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
       <main>
         <div id="error" class="notice error" role="alert" hidden></div>
         <div id="empty" class="notice" hidden>No Rideet vehicles are available to this Home Assistant user. Check the integration and tracker permissions.</div>
         <section class="summary"><div><span class="eyebrow">VEHICLE LOCATION</span><h2 id="name">Loading vehicles…</h2><span id="status" class="pill">—</span></div><div id="battery-card" class="battery-summary neutral" role="group" aria-label="Vehicle battery voltage"><span class="eyebrow">VEHICLE BATTERY</span><div class="battery-reading"><strong id="location-battery">—</strong><span id="location-battery-status" class="battery-pill">Unknown</span></div><small id="location-battery-time">No voltage reported</small></div><div><span class="eyebrow">LAST GPS FIX</span><strong id="fix">—</strong><small id="checked">Waiting for data</small></div></section>
+        <nav class="sections" aria-label="Rideet views">
+          <div class="switcher"><button id="to-map" aria-pressed="true">Location</button><button id="to-rides" aria-pressed="false">Trips &amp; records <span id="trip-count"></span></button></div>
+          <select id="vehicle" aria-label="Vehicle"></select>
+        </nav>
+        <div id="location-view">
+        <div class="ride-filter" id="ride-filter" hidden><strong id="filter-title"></strong><button class="secondary" id="back-to-trip">Back to trip</button><button class="secondary" id="clear-trip">Clear filter</button></div>
         <section class="toolbar" aria-label="Map filters">
-          <label>Vehicle<select id="vehicle" aria-label="Vehicle"></select></label>
           <label>History<select id="range" aria-label="History range"><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="day">Choose a day</option></select></label>
           <label>Day<input id="day" type="date" aria-label="History day"></label>
           <button id="fit" class="secondary">Fit route</button><button id="current" class="secondary">Current location</button>
         </section>
-        <div class="layout"><section class="map-card" aria-label="Vehicle location map"><div id="map"></div><div class="map-caption"><span class="dot current"></span>Current position <span class="dot history" id="trail-dot"></span><span id="trail-label" aria-live="polite">Filtered trail</span><label class="raw"><input type="checkbox" id="raw">Show raw GPS</label></div><div id="map-status" class="map-status" hidden></div></section>
+        <div class="layout"><section class="map-card" aria-label="Vehicle location map"><div id="map"></div><div class="map-caption"><span class="current-label"><span class="dot current"></span> Current position</span> <span class="dot history" id="trail-dot"></span><span id="trail-label" aria-live="polite">Filtered trail</span><label class="raw"><input type="checkbox" id="raw">Show raw GPS</label></div><div id="map-status" class="map-status" hidden></div></section>
           <aside><div class="history-heading"><div><span class="eyebrow">LOCATION HISTORY</span><h2>Recorded positions</h2></div><span id="count" class="count">0</span></div><p id="history-note" class="hint">Loading history…</p><div class="scrubber"><label for="timeline">Explore the timeline</label><input id="timeline" type="range" min="0" max="0" value="0" disabled><output id="selected-time">—</output></div><div id="positions" class="positions" aria-label="Recorded positions"></div></aside></div>
         <p id="retention" class="footnote"></p>
-        <section class="performance" aria-label="Vehicle performance and trips">
-          <div class="section-heading"><div><span class="eyebrow">PERFORMANCE &amp; TRIPS</span><h2>From your recorded rides</h2></div><small id="telemetry-checked"></small></div>
+        </div>
+        <section class="performance" id="rides-view" aria-label="Vehicle performance and trips" hidden>
+          <div class="section-heading"><div><span class="eyebrow">ALL TIME</span><h2>Personal records</h2></div><small id="telemetry-checked"></small></div>
           <p id="performance-note" class="hint">Waiting for cloud summaries…</p>
-          <div class="metrics">
-            <article><span>Top speed</span><strong id="top-speed">—</strong><small>Cloud session maximum</small></article>
-            <article><span>Maximum lean</span><strong id="max-lean">—</strong><small>Largest angle on either side</small></article>
-            <article><span>Acceleration</span><strong id="max-accel">—</strong><small>Cloud session maximum</small></article>
-            <article><span>Braking</span><strong id="max-braking">—</strong><small>Maximum deceleration</small></article>
-            <article><span>Recorded trips</span><strong id="trip-count">—</strong><small>Trips returned by Rideet</small></article>
-            <article id="battery-metric" class="battery-summary neutral"><span>Bike battery</span><strong id="battery-voltage">—</strong><small id="battery-time">No voltage reported</small></article>
-          </div>
-          <div class="trips-card"><h3>Recent trips</h3><div class="table-scroll"><table><thead><tr><th scope="col">Ride</th><th scope="col">Started</th><th scope="col">Distance</th><th scope="col">Duration</th></tr></thead><tbody id="trips"></tbody></table></div><p id="trips-empty" class="hint"></p></div>
+          <div class="records">${recordMarkup}</div>
+          ${explorerMarkup}
           <p id="tracker-contact" class="footnote"></p>
         </section>
       </main>`;
+    this._explorer = new TripExplorer(this);
+    this._view = "map";
+    this.$("to-map").onclick = () => this.view("map");
+    this.$("to-rides").onclick = () => this.view("rides");
+    this.$("back-to-trip").onclick = () => {
+      this.view("rides");
+      this.$("ride-focus").scrollIntoView({block:"nearest"});
+    };
+    this.$("clear-trip").onclick = () => { this.clearRide(); this._history(true); };
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {timeZone: this._zone, year: "numeric", month: "2-digit", day: "2-digit"}).formatToParts(new Date()).map(p => [p.type, p.value]));
     this.$("day").value = `${parts.year}-${parts.month}-${parts.day}`;
     this.$("menu").onclick = () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
-    this.$("vehicle").onchange = () => { this._selected = this.$("vehicle").value; this._signature = null; this._updateSummary(); this._history(true); };
-    this.$("range").onchange = () => this._history(true);
-    this.$("day").onchange = () => { this.$("range").value = "day"; this._history(true); };
+    this.$("vehicle").onchange = () => { this.clearRide(); this._selected = this.$("vehicle").value; this._signature = null; this._updateSummary(); this._history(true); };
+    this.$("range").onchange = () => { this.clearRide(); this._history(true); };
+    this.$("day").onchange = () => { this.clearRide(); this.$("range").value = "day"; this._history(true); };
     this.$("refresh").onclick = () => this._load(true);
     this.$("raw").onchange = () => {
       this._draw(true);
@@ -130,7 +141,7 @@ class RideetPanel extends HTMLElement {
   }
 
   async _load(force) {
-    if (!this._hass || !this._map || this._loading) return;
+    if (!this._hass || this._loading) return;
     this._loading = true;
     this.$("refresh").disabled = true;
     try {
@@ -139,10 +150,14 @@ class RideetPanel extends HTMLElement {
       this._vehicles = vehicles;
       const select = this.$("vehicle");
       select.replaceChildren(...vehicles.map(v => { const option = document.createElement("option"); option.value = this._key(v); option.textContent = v.name; return option; }));
-      if (!vehicles.some(v => this._key(v) === this._selected)) this._selected = vehicles.length ? this._key(vehicles[0]) : "";
+      if (!vehicles.some(v => this._key(v) === this._selected)) {
+        this.clearRide();
+        this._selected = vehicles.length ? this._key(vehicles[0]) : "";
+      }
+      select.hidden = vehicles.length <= 1;
       select.value = this._selected;
       this.$("empty").hidden = vehicles.length > 0;
-      this._updateSummary();
+      this._updateSummary(force);
       this._error("");
       const signature = JSON.stringify([this._selected, this._vehicle?.name, this._vehicle?.position, this._vehicle?.history_count]);
       if (force || signature !== this._signature) {
@@ -154,9 +169,43 @@ class RideetPanel extends HTMLElement {
     finally { this._loading = false; if (this.$("refresh")) this.$("refresh").disabled = false; }
   }
 
-  _updateSummary() {
+  view(view) {
+    this._view = view;
+    const rides = view === "rides";
+    this.$("location-view").hidden = rides;
+    this.$("rides-view").hidden = !rides;
+    this.$("to-map").setAttribute("aria-pressed",String(!rides));
+    this.$("to-rides").setAttribute("aria-pressed",String(rides));
+    if (rides) this._explorer.sync();
+    else this._map?.invalidateSize();
+  }
+
+  clearRide() {
+    this._rideWindow = null;
+    this.$("ride-filter").hidden = true;
+    this.$("range").disabled = this.$("day").disabled = false;
+    this.$("current").disabled = false;
+  }
+
+  showRideMap(ride) {
+    const interval = windowForRide(ride);
+    if (!interval) return;
+    this._rideWindow = interval;
+    this.$("ride-filter").hidden = false;
+    this.$("filter-title").textContent = ride.title + " · " + interval.map(t => this._format(t)).join(" — ");
+    this.$("range").disabled = this.$("day").disabled = true;
+    this.$("current").disabled = true;
+    this.view("map");
+    this.$("ride-filter").scrollIntoView({block:"start"});
+    this._points = [];
+    this._draw(false);
+    this._history(true);
+  }
+
+  _updateSummary(force = false) {
     const v = this._vehicle;
     this._renderPerformance();
+    this._explorer.sync(force);
     this._renderBattery();
     const p = v?.position;
     this.$("name").textContent = v?.name || "No vehicles";
@@ -178,7 +227,6 @@ class RideetPanel extends HTMLElement {
     this.$("location-battery").textContent = voltage;
     this.$("location-battery-status").textContent = status.label;
     this.$("battery-card").className = `battery-summary ${status.tone}`;
-    this.$("battery-metric").className = `battery-summary ${status.tone}`;
     this.$("location-battery-time").textContent = reading?.measured_at ? `Measured ${this._format(reading.measured_at)}` : "No dated voltage reported";
     const thresholds = v?.battery_thresholds || {red_below: 12.0, green_from: 12.6};
     this.$("battery-card").title = `Red below ${thresholds.red_below} V · Yellow below ${thresholds.green_from} V · Green from ${thresholds.green_from} V. Adjust in Rideet integration settings. Voltage is a guide for 12 V lead-acid batteries; charging and battery type affect the reading. Samples older than 24 hours are grey.`;
@@ -197,8 +245,6 @@ class RideetPanel extends HTMLElement {
     value("max-accel", summary.max_acceleration_g, "g", 2);
     value("max-braking", summary.max_braking_g, "g", 2);
     value("trip-count", summary.trip_count);
-    value("battery-voltage", data.battery?.voltage, "V", 2);
-    this.$("battery-time").textContent = data.battery?.measured_at ? `${data.battery_status !== "ok" ? "Last available · " : "Measured "}${this._format(data.battery.measured_at)}` : data.battery_status === "restricted" ? "Not available for this account" : "No voltage reported";
     this.$("telemetry-checked").textContent = data.trips_checked_at ? `Cloud checked ${this._format(data.trips_checked_at)}` : "";
     const note = this.$("performance-note");
     if (!v) note.textContent = "Select a vehicle to see its rides.";
@@ -214,18 +260,6 @@ class RideetPanel extends HTMLElement {
         ? `${summary.performance_session_count.toLocaleString()} of ${summary.session_count.toLocaleString()} sessions qualify for records. ${count} of 4 measurements available.`
         : "Sessions matched this bike, but Rideet supplied no usable performance values. Check the enabled features and ride sync in the Rideet app.";
     }
-    const body = this.$("trips");
-    body.replaceChildren();
-    for (const trip of summary.recent_trips || []) {
-      const row = document.createElement("tr");
-      const duration = Number.isFinite(trip.duration_s) ? `${Math.floor(trip.duration_s / 3600)}h ${Math.floor((trip.duration_s % 3600) / 60)}m` : "—";
-      const distance = Number.isFinite(trip.distance_km) ? `${new Intl.NumberFormat(this._hass?.locale?.language, {maximumFractionDigits: 1}).format(trip.distance_km)} km` : "—";
-      for (const text of [trip.title || "Ride", this._format(trip.start), distance, duration]) {
-        const cell = document.createElement("td"); cell.textContent = text; row.append(cell);
-      }
-      body.append(row);
-    }
-    this.$("trips-empty").textContent = summary.recent_trips?.length ? `Showing the latest ${summary.recent_trips.length} cloud trips. Distances and durations are reported by Rideet.` : "No trip records available.";
     this.$("tracker-contact").textContent = v?.tracker_last_contact ? `Tracker last contacted Rideet ${this._format(v.tracker_last_contact)}. Battery readings and performance values are historical, not live measurements.` : "Battery readings and performance values are historical, not live measurements.";
   }
 
@@ -235,7 +269,7 @@ class RideetPanel extends HTMLElement {
     if (!v) { this._points = []; this._draw(fit); this._renderTimeline(0, false); return; }
     this.$("history-note").textContent = "Loading history…";
     try {
-      const [start, end] = dateWindow(this.$("range").value, this.$("day").value, this._zone);
+      const [start, end] = this._rideWindow || dateWindow(this.$("range").value, this.$("day").value, this._zone);
       const result = await this._hass.callWS({ type: "rideet/history", entry_id: v.entry_id, vehicle_id: v.vehicle_id, start, end, limit: 5000 });
       if (request !== this._request || !this.isConnected) return;
       this._points = result.points;
@@ -277,7 +311,7 @@ class RideetPanel extends HTMLElement {
         }).addTo(this._layers);
       }
     }
-    const p = this._vehicle?.position;
+    const p = !this._rideWindow && this._vehicle?.position;
     if (p) {
       const label = document.createElement("div");
       label.textContent = `${this._vehicle.name} · ${this._format(p.location_time)}`;
@@ -293,7 +327,7 @@ class RideetPanel extends HTMLElement {
     if (!points.length) {
       const last = this._points.at(-1);
       if (last) points.push([last[0], last[1]]);
-      else if (p) points.push([p.latitude, p.longitude]);
+      else if (p && !this._rideWindow) points.push([p.latitude, p.longitude]);
     }
     if (points.length) this._map.fitBounds(this._L.latLngBounds(points), {padding: [30, 30], maxZoom: 16});
     else this._map.setView(this._homeCenter(), 3);
@@ -302,7 +336,7 @@ class RideetPanel extends HTMLElement {
   _renderTimeline(total, sampled) {
     const points = this._points;
     this.$("count").textContent = total.toLocaleString();
-    this.$("history-note").textContent = !total ? "No dated GPS fixes in this period. Try another day or wait for Rideet to report a location." : sampled ? `Showing ${points.length.toLocaleString()} representative points from ${total.toLocaleString()} fixes. Choose a shorter period for more detail.` : `${total.toLocaleString()} reported fixes · ${this._zone}`;
+    this.$("history-note").textContent = !total ? (this._rideWindow ? "No saved GPS fixes for this trip. Older rides can fall outside the local history window." : "No dated GPS fixes in this period. Try another day or wait for Rideet to report a location.") : sampled ? `Showing ${points.length.toLocaleString()} representative points from ${total.toLocaleString()} fixes. Choose a shorter period for more detail.` : `${total.toLocaleString()} reported fixes · ${this._zone}`;
     const slider = this.$("timeline");
     slider.max = Math.max(0, points.length - 1);
     slider.value = points.length - 1;
@@ -329,7 +363,7 @@ class RideetPanel extends HTMLElement {
     this.$("selected-time").textContent = p ? this._format(p[2]) : "No positions to explore";
     if (this._selectedMarker) this._layers.removeLayer(this._selectedMarker);
     if (!p || !this._map || (!pan && this._trail.length)) return;
-    if (!pan && this._vehicle?.position?.location_time === p[2]) return;
+    if (!pan && !this._rideWindow && this._vehicle?.position?.location_time === p[2]) return;
     const label = document.createElement("div"); label.textContent = this._format(p[2]);
     this._selectedMarker = this._L.circleMarker([p[0], p[1]], {radius: 7, color: "#fff", weight: 2, fillColor: "#287ec2", fillOpacity: 1}).bindPopup(label).addTo(this._layers);
     if (!pan) return;
