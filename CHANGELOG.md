@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0b6
+
+Browse all cloud trips with paginated sessions, comparison charts, personal
+record links, signed lean and GPS time filters. Adds seven latest-trip sensors
+and a linked session count. Uses the existing trip endpoint and poll schedule.
+
 ## 0.3.0b5
 
 Accept either vehicle ID field for trips and sessions. Reject conflicting

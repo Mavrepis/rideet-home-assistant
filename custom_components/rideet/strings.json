@@ -58,7 +58,7 @@
         },
         "data_description": {
           "poll_interval": "Between 60 and 3600 seconds. Default: 300 seconds (5 minutes).",
-          "history_days": "Keep up to 50,000 reported GPS fixes per vehicle for 1\u201390 days. Default: 30 days.",
+          "history_days": "Keep up to 50,000 reported GPS fixes per vehicle for 1–90 days. Default: 30 days.",
           "battery_red_below": "Voltages below this value are red. Default: 12.0 V.",
           "battery_green_from": "Voltages at or above this value are green. The range between the two thresholds is yellow. Default: 12.6 V."
         }
@@ -90,6 +90,27 @@
       },
       "battery_voltage": {
         "name": "Bike battery voltage"
+      },
+      "latest_distance_km": {
+        "name": "Latest trip distance"
+      },
+      "latest_duration_s": {
+        "name": "Latest trip duration"
+      },
+      "latest_average_speed_kmh": {
+        "name": "Latest trip average speed"
+      },
+      "latest_top_speed_kmh": {
+        "name": "Latest trip top speed"
+      },
+      "latest_max_lean_degrees": {
+        "name": "Latest trip maximum lean"
+      },
+      "latest_max_acceleration_g": {
+        "name": "Latest trip maximum acceleration"
+      },
+      "latest_max_braking_g": {
+        "name": "Latest trip maximum braking"
       }
     }
   }

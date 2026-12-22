@@ -5,12 +5,9 @@ screen to see your vehicles on a map, explore reported GPS history, and view
 cloud trip summaries, performance maxima and battery voltage. Runs inside Home
 Assistant; no MQTT broker, separate bridge or always-on computer is needed.
 
-**Version 0.3.0b5 — beta.** Login, location tracking, map/history, friendly
-vehicle names and the battery display have been confirmed on one live
-installation. Trip and performance summaries have automated tests against Home
-Assistant 2026.10.2 with simulated cloud responses; live validation remains
-outstanding. Available data depends on the Rideet device, account features and
-which rides have been synced to the cloud.
+**Version 0.3.0b6 — beta.** GPS, battery, recorded trips and all four overall
+records have been verified on one live installation. Available data depends on
+your device, account features and the rides synced to Rideet.
 
 Public repository: [Mavrepis/rideet-home-assistant](https://github.com/Mavrepis/rideet-home-assistant).
 
@@ -18,8 +15,8 @@ Public repository: [Mavrepis/rideet-home-assistant](https://github.com/Mavrepis/
 
 - An automatic **Rideet sidebar page** with current location, a reported GPS trail,
   vehicle selection, date filters, and an interactive position timeline.
-- A **Performance & Trips** section with cloud session maxima, recent trips and
-  reported battery voltage, plus six numeric Home Assistant sensors.
+- A **Trips & records** view with paged trips, session details, charts and
+  personal records. Seven latest-trip sensors complement the original six numeric sensors.
 - Rideet app icon and wordmarks bundled for Home Assistant light/dark themes.
 - A local archive of reported GPS fixes: 30 days by default, configurable from
   1–90 days, with a maximum of 50,000 fixes per vehicle.
@@ -57,7 +54,7 @@ verification has a separate setup step.
 1. In HACS, open the three-dot menu and select **Custom repositories**.
 2. Add `https://github.com/Mavrepis/rideet-home-assistant` with type **Integration**.
 3. Find **Rideet**, download the latest **main** revision and restart Home Assistant.
-   If using beta releases, choose **0.3.0b5** or newer when available.
+   If using beta releases, choose **0.3.0b6** or newer when available.
 4. Open **Settings → Devices & services → Add integration → Rideet** and sign in.
 5. If asked, enter the verification code sent by Rideet to your email.
 
@@ -118,6 +115,37 @@ vehicle ID, entity ID, or stored location history.
 
 ## Performance, trips and battery
 
+### Trips & records (0.3.0b6)
+
+Open **Rideet → Trips & records**. Choose a ride, a chart bar or a dated record
+to inspect a trip. Use **Older**, **Newer** or the page picker to browse the full
+cloud diary, 12 rides at a time. The chart compares that page from oldest to
+newest by start date. Each bar covers one full trip. Multi-day labels show both dates. Choose a measurement to change the chart. Each dated record opens the
+newest linked trip that reached that value. Unlinked records stay visible.
+
+Expand a session to see its measurements and open its individual GPS window.
+On long trips, choose a session range or select **Latest** to jump to the last
+page. Trip sensors describe the complete Rideet trip, even if it spans months.
+Record card dates refer to the start of the linked trip. Lean uses sensor signs by default.
+Choose which sign represents left for this installation if you know the
+orientation. This is a temporary display setting and resets on a bike change.
+Average speed divides reported distance by reported duration, which may include
+stops. Each maximum uses eligible sessions only. Missing data stays unknown.
+
+**View on map** filters the local GPS archive to the recorded start and end.
+Use **Back to trip** to return or **Clear filter** to restore normal map controls.
+Trip and session map buttons appear only when the local tracker archive has
+fixes inside that exact interval. A single fix is labeled **View GPS point**.
+A long trip can contain parked fixes between sessions, even when individual
+sessions have no saved positions. Earlier trips may predate the GPS archive.
+This view cannot reconstruct the exact route between reported fixes.
+
+The newest dated trip supplies distance, duration, average speed, top speed,
+maximum lean, acceleration and braking sensors, each with a `trip_start`
+attribute. Newer rides with missing data never inherit an older ride's records.
+Trip details use the existing cloud poll. The panel reads one page at a time
+from Home Assistant memory and checks tracker permissions on every request.
+
 ### Trip matching and diagnostics (0.3.0b5)
 
 Trip and session rows can identify a bike with either `id_user_moto` or
@@ -152,7 +180,7 @@ Keep the complete HA diagnostics download private as it includes system metadata
 A fixed voltage card is always visible above the map, beside the vehicle location
 and latest GPS timestamp. On narrow screens it sits immediately below that row.
 It shows the last measured voltage, a text status, and the original sample time.
-The battery value in Performance & Trips uses the same colour bands.
+The battery stays visible when browsing trips.
 
 Default bands for a **12 V lead-acid battery**:
 
@@ -187,7 +215,7 @@ Home Assistant sensors per vehicle:
 - Recorded trip count.
 - Latest reported motorcycle battery voltage (V), with its measurement time.
 
-The dashboard lists the latest 100 cloud trips with their start time, distance
+The dashboard lists cloud trips with their start time, distance
 and duration. It also shows the tracker’s last cloud contact when supplied by
 the garage endpoint. Custom vehicle names continue to work as before.
 
@@ -202,9 +230,8 @@ labels. No performance is estimated from the security GPS trail.
 
 **Availability:** the new routes and fields were recovered from the Android app,
 with the database schema and route fragments cross-checked in a newer package.
-Battery voltage and its dashboard display have been confirmed on one live
-installation. Trip and performance summaries have automated mocked-response
-coverage; live validation remains outstanding. Features may depend on the device,
+Battery voltage, trip count and overall records have been confirmed on one live
+installation. Tests also use simulated cloud responses. Features may depend on the device,
 enabled Rideet features and cloud records. A hidden page alone does not establish
 that its data is available for the account.
 
@@ -285,8 +312,8 @@ the same `custom_components/rideet` directory.
 The repository includes Python/JavaScript tests and Home Assistant hassfest and
 HACS validation workflows. Check the hosted results before publishing a release.
 Keep the version in `manifest.json`, `const.py`, and the release tag in sync
-(apart from the tag's leading `v`). Publish beta **0.3.0b5** as a GitHub
-**prerelease** tagged `v0.3.0b5`. HACS downloads `custom_components/rideet/`
+(apart from the tag's leading `v`). Publish beta **0.3.0b6** as a GitHub
+**prerelease** tagged `v0.3.0b6`. HACS downloads `custom_components/rideet/`
 directly; no release ZIP asset is required for this configuration.
 
 The bundled `brand/` assets identify the service in supported Home Assistant

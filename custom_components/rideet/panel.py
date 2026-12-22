@@ -11,8 +11,9 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
-from .history import history_window
+from .history import gps_count, history_window
 from .models import timestamp
+from .performance import trip_page
 
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
@@ -26,6 +27,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     )
     websocket_api.async_register_command(hass, websocket_vehicles)
     websocket_api.async_register_command(hass, websocket_history)
+    websocket_api.async_register_command(hass, websocket_trips)
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
@@ -85,6 +87,13 @@ def websocket_vehicles(hass, connection, msg):
         for vehicle_id, state in (coordinator.data or {}).items():
             if not (entity_id := _can_read(hass, connection, coordinator, vehicle_id)):
                 continue
+            telemetry = dict(coordinator.telemetry.get(vehicle_id, {}))
+            if "trips" in telemetry:
+                telemetry["trips"] = {
+                    key: value
+                    for key, value in telemetry["trips"].items()
+                    if key not in ("rides", "details", "timing_diagnostics")
+                }
             vehicles.append(
                 {
                     "entry_id": entry_id,
@@ -92,7 +101,7 @@ def websocket_vehicles(hass, connection, msg):
                     "entity_id": entity_id,
                     "name": _vehicle_name(hass, entity_id, state.vehicle.name),
                     "position": state.position,
-                    "telemetry": coordinator.telemetry.get(vehicle_id, {}),
+                    "telemetry": telemetry,
                     "battery_thresholds": {
                         "red_below": coordinator.battery_red_below,
                         "green_from": coordinator.battery_green_from,
@@ -140,3 +149,46 @@ def websocket_history(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_format", "Choose a valid time range")
         return
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rideet/trips",
+        vol.Required("entry_id"): str,
+        vol.Required("vehicle_id"): str,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("limit", default=12): vol.All(int, vol.Range(min=1, max=50)),
+        vol.Optional("trip_id"): vol.All(str, vol.Length(min=1, max=128)),
+        vol.Optional("session_offset", default=0): vol.All(int, vol.Range(min=0)),
+    }
+)
+@callback
+def websocket_trips(hass, connection, msg):
+    """Only serve rides belonging to a tracker this user can read."""
+    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    vehicle_id = msg["vehicle_id"]
+    if coordinator is None or vehicle_id not in (coordinator.data or {}):
+        connection.send_error(msg["id"], "not_found", "Rideet vehicle is unavailable")
+        return
+    if not _can_read(hass, connection, coordinator, vehicle_id):
+        connection.send_error(msg["id"], "unauthorized", "No permission to read this vehicle")
+        return
+    item = coordinator.telemetry.get(vehicle_id, {})
+    if item.get("trips_status") != "ok":
+        connection.send_error(msg["id"], "unavailable", "Trip summaries are unavailable")
+        return
+    try:
+        page = trip_page(
+            item["trips"], msg["offset"], msg["limit"], msg.get("trip_id"), msg["session_offset"]
+        )
+    except ValueError:
+        connection.send_error(msg["id"], "not_found", "Trip no longer available")
+        return
+    # Availability follows current GPS retention, independent of trip polling.
+    # Return counts only. Avoid mutating cached rows or preloading coordinates.
+    points = coordinator.cache.get(vehicle_id, {}).get("history", [])
+    for collection in ("rides", "sessions"):
+        page[collection] = [
+            {**row, "gps_count": gps_count(points, row)} for row in page[collection]
+        ]
+    connection.send_result(msg["id"], page)

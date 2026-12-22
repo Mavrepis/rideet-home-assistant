@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from custom_components.rideet.history import history_window, merge_history
+from custom_components.rideet.history import gps_count, history_window, merge_history
 
 NOW = datetime(2026, 10, 19, 6, tzinfo=UTC)
 
@@ -67,3 +67,20 @@ def test_window_sampling_preserves_first_last_and_total():
 def test_invalid_window_is_rejected(start, end):
     with pytest.raises(ValueError):
         history_window([], start, end, 10)
+
+
+def test_gps_availability_matches_inclusive_map_window():
+    points = merge_history([], [fix(i, 7 - i) for i in range(7)], "101", 30, now=NOW)
+
+    def interval(first, last):
+        return {
+            "start": (NOW - timedelta(days=first)).isoformat(),
+            "end": (NOW - timedelta(days=last)).isoformat(),
+        }
+
+    for first, last, expected in [(11, 8, 0), (8, 7, 1), (6, 3, 4), (1, 0, 1), (0.5, 0, 0)]:
+        row = interval(first, last)
+        assert gps_count(points, row) == history_window(points, **row, limit=2)["total"] == expected
+    assert gps_count(points, {}) == 0
+    assert gps_count(points, interval(1, 2)) == 0
+    assert gps_count([], interval(7, 1)) == 0
