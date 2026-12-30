@@ -27,6 +27,7 @@ from .const import (
     DOMAIN,
 )
 from .history import merge_history
+from .maintenance import Maintenance
 from .models import Vehicle, position_id, update_position
 from .performance import battery_summary, trip_summary
 
@@ -56,6 +57,7 @@ class RideetCoordinator(DataUpdateCoordinator[dict[str, VehicleState]]):
             ),
         )
         self.client = client
+        self.maintenance = Maintenance(client)
         self.cache: dict[str, dict] = {}
         self.telemetry: dict[str, dict] = {}
         # Account-wide counts belong only in admin diagnostics, never the vehicle panel.

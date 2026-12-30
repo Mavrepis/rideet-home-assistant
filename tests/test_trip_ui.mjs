@@ -59,7 +59,7 @@ test("late trip responses cannot populate a different bike",async () => {
 
 // The Linux CI runner includes Chrome. Mount the actual explorer and its styles
 // in a temporary page with synthetic rides. No HA accounts or network requests.
-const chrome = "/usr/bin/google-chrome";
+const chrome = process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
 test("mobile and desktop trip layout, record navigation and map handoff",
   {skip:!existsSync(chrome)}, () => {
     const dir = mkdtempSync(join(tmpdir(),"rideet-ui-"));

@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import test from "node:test";
+import {reading,slices} from "../custom_components/rideet/frontend/maintenance.js";
+
+test("odometer units, missing mileage, completed and overdue occurrences",()=>{
+  assert.equal(reading("10000","mi"),16093);
+  assert.equal(reading("1234","km"),1234);
+  const group={events:[{target:900},{target:1100},{target:1200,done:true},{target:800},{target:1000}]};
+  assert.deepEqual(slices(group,1000).past.map(x=>x.target),[900,800]);
+  assert.deepEqual(slices(group,1000).upcoming.map(x=>x.target),[1000,1100]);
+  assert.equal(slices(group,null).upcoming.length,4);
+  assert.equal(slices(group,1000).completed.length,1);
+});
+
+const chrome = ["/usr/bin/google-chrome","/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(p=>existsSync(p));
+test("maintenance at mobile and desktop widths, confirmation and cancellation", {skip:!chrome},()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rideet-maint-"));
+  const read = name => readFileSync(new URL("../custom_components/rideet/frontend/"+name,import.meta.url),"utf8");
+  try {
+    const file=join(dir,"view.html");
+    writeFileSync(file,`<!doctype html><body><div id="host"></div><script type="module">
+    ${read("maintenance.js")}
+    try {
+      const host=document.getElementById("host"), root=host.attachShadow({mode:"open"});
+      root.innerHTML="<style>"+${JSON.stringify(read("rideet-panel.css"))}+"</style><main><section id='maintenance-view'></section></main>";
+      const writes=[];
+      const data={km:1200,groups:[{name:"<Oil>",repeat:1000,events:[{target:1400,id:1},{target:2400,id:2}]}],revision:"rev",reading_version:"odo",can_write:true};
+      const panel={$:id=>root.getElementById(id),_vehicle:{entry_id:"entry",vehicle_id:"101",name:"Test vehicle"},_view:"maintenance",_selected:"a",
+        _hass:{callWS:async p=>{if(p.confirm) writes.push(p);return data;}}};
+      const view=new MaintenanceView(panel);
+      await view.sync();
+      const click=t=>[...(root.querySelector("dialog[open]") || root).querySelectorAll("button")].find(b=>b.textContent===t).click();
+      const check=(v,msg)=>{if(!v)throw Error(msg);};
+      for(const width of [1280,768,390,320]) {
+        host.style.width=width+"px";
+        check(host.scrollWidth<=width+1,"layout at "+width);
+      }
+      check(root.querySelector("h3").textContent==="<Oil>","unsafe label");
+      click("+ Add task");
+      const inputs=root.querySelectorAll("input");
+      inputs[0].value="New task"; inputs[1].value="1500"; inputs[2].value="500";
+      click("Review");click("Back");click("Cancel");
+      check(!writes.length,"cancel");
+      click("Correct reading");
+      root.querySelector("dialog[open] select").value="mi";
+      root.querySelector("dialog[open] input").value="10000";
+      click("Review");
+      check(!writes.length && root.querySelector("dialog[open]").textContent.includes(fmt(16093)),"review");
+      click("Confirm in Rideet");
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
+      check(writes.length===1 && writes[0].km===16093 && writes[0].revision==="odo","correct");
+      const select=root.querySelector(".service-card select");
+      select.value="1";select.onchange();
+      click("Complete"); root.querySelector("dialog[open] input").value="2100";
+      click("Review");click("Confirm in Rideet");
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
+      check(writes.length===2 && writes[1].event_id===2 && writes[1].km===2100,"complete");
+      click("+ Add task");
+      const fields=root.querySelectorAll("dialog[open] input");
+      fields[0].value="Custom";fields[1].value="4100";fields[2].value="1000";
+      click("Review");click("Confirm in Rideet");
+      check(writes.length===3 && writes[2].repeat===1000 && writes[2].name==="Custom","create");
+      document.body.textContent="passed";
+    }catch(error){document.body.textContent=error.stack;}
+    </script></body>`);
+    const html=execFileSync(chrome,["--headless","--disable-gpu","--user-data-dir="+dir+"/profile","--dump-dom",pathToFileURL(file).href],
+      {timeout:30000,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+    assert.match(html,/<body>passed<\/body>/);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});

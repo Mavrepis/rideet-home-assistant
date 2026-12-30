@@ -3,15 +3,17 @@
 from pathlib import Path
 
 import probatio as vol
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .api import ApiError, RideetError
 from .const import DOMAIN, PANEL_URL, STATIC_URL, VERSION
 from .history import gps_count, history_window
+from .maintenance import MaintenanceError
 from .models import timestamp
 from .performance import trip_page
 
@@ -28,6 +30,8 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_vehicles)
     websocket_api.async_register_command(hass, websocket_history)
     websocket_api.async_register_command(hass, websocket_trips)
+    websocket_api.async_register_command(hass, websocket_maintenance)
+    websocket_api.async_register_command(hass, websocket_maintenance_write)
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
@@ -192,3 +196,74 @@ def websocket_trips(hass, connection, msg):
             {**row, "gps_count": gps_count(points, row)} for row in page[collection]
         ]
     connection.send_result(msg["id"], page)
+
+
+_VEHICLE = {vol.Required("entry_id"): str, vol.Required("vehicle_id"): str}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "rideet/maintenance", **_VEHICLE})
+@websocket_api.async_response
+async def websocket_maintenance(hass, connection, msg):
+    await _maintenance(hass, connection, msg, False)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rideet/maintenance_write",
+        **_VEHICLE,
+        vol.Required("action"): vol.In(("create", "complete", "correct")),
+        vol.Required("confirm"): bool,
+        vol.Required("revision"): vol.All(str, vol.Length(min=64, max=64)),
+        vol.Required("km"): vol.All(int, vol.Range(min=0, max=9999999)),
+        vol.Optional("name"): vol.All(str, vol.Length(min=1, max=80)),
+        vol.Optional("repeat"): vol.All(int, vol.Range(min=0, max=9999999)),
+        vol.Optional("event_id"): int,
+        vol.Optional("when"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_maintenance_write(hass, connection, msg):
+    await _maintenance(hass, connection, msg, True)
+
+
+async def _maintenance(hass, connection, msg, write):
+    vehicle_id = msg["vehicle_id"]
+    coordinator = hass.data.get(DOMAIN, {}).get(msg["entry_id"])
+    if not coordinator or vehicle_id not in (coordinator.data or {}):
+        connection.send_error(msg["id"], "not_found", "Vehicle unavailable.")
+        return
+    tracker = _can_read(hass, connection, coordinator, vehicle_id)
+    can_write = bool(
+        tracker
+        and connection.user.is_admin
+        and connection.user.permissions.check_entity(tracker, POLICY_CONTROL)
+    )
+    if not tracker or (write and (not can_write or msg["confirm"] is not True)):
+        connection.send_error(
+            msg["id"],
+            "unauthorized",
+            "This action needs administrator confirmation and vehicle access.",
+        )
+        return
+    service = coordinator.maintenance
+    try:
+        async with service.lock:
+            if write:
+                await service.write(vehicle_id, msg)
+                result = {"accepted": True}
+            else:
+                result = await service.read(vehicle_id)
+                result["can_write"] = can_write
+    except MaintenanceError as err:
+        connection.send_error(msg["id"], "review_required", str(err))
+        return
+    except (RideetError, KeyError, AttributeError, TypeError, ValueError, IndexError) as err:
+        message = "Could not read the maintenance records. Check Rideet and refresh."
+        if write:
+            message = "Save not confirmed. Refresh and check Rideet before trying again."
+        if isinstance(err, ApiError) and err.status in (409, 412):
+            message = "Rideet changed during this edit. Refresh before trying again."
+        connection.send_error(msg["id"], "unavailable", message)
+        return
+    connection.send_result(msg["id"], result)

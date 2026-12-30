@@ -178,3 +178,36 @@ main {max-width:1450px}
 .chart-context {margin-top:5px}
 #chart-value {line-height:1.55}
 #chart-last {text-align:right;margin-left:auto}
+
+/* Maintenance */
+.switcher,.service-bar,.service-filters,.service-actions {flex-wrap:wrap}
+.service-bar,.service-card,#maintenance-view dialog {
+  background:var(--surface);color:inherit;border:1px solid var(--line);border-radius:16px;
+  padding:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;
+}
+.service-bar,.service-filters,.service-actions {display:flex;align-items:center;gap:10px}
+.service-bar>div {margin-right:auto}
+.service-bar h2 {margin:5px 0;font-size:28px}
+.service-primary {min-height:42px;padding:10px 18px;font-size:14px;font-weight:650;border:0;border-radius:10px;background:#b73e1a;color:white}
+.service-primary:hover {background:#9e3314}
+.service-filters {margin:22px 0 14px}
+.service-filters [aria-pressed=true] {border-color:var(--rideet-accent);background:var(--tint)}
+.service-card {display:grid;grid-template-columns:1fr minmax(165px,30%) auto;gap:18px;align-items:center;margin-bottom:10px}
+.service-card h3 {margin:0;font-size:17px}
+#maintenance-view small {display:block;margin-top:5px;color:var(--muted)}
+#maintenance-view .late {color:var(--warning-color,#ae6011)}
+#maintenance-view dialog {width:min(420px,94%);box-shadow:0 12px 40px #0003}
+#maintenance-view dialog::backdrop {background:#10182085}
+#maintenance-view dialog p {line-height:1.55}
+.service-fields {display:grid;gap:14px}
+.service-fields input {width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;font-size:16px;color:var(--primary-text-color);background:var(--soft)}
+.service-actions {justify-content:flex-end;margin-top:20px}
+@container rideet (max-width:620px) {
+  .service-card {grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:15px}
+  .service-card>div:first-child {grid-column:1/-1}
+  .service-card select {max-width:100%}
+  .service-bar>div {width:100%}
+  .service-filters {gap:5px}
+  .service-filters .secondary {padding:8px;font-size:12px}
+  .switcher button {flex:1 1 auto;padding:7px}
+}

@@ -328,8 +328,7 @@ class RideetClient:
         raise InvalidAuth("Rideet authentication failed")
 
     async def async_vehicles(self) -> list[Vehicle]:
-        result = await self._get("/user/motorcycles/data")
-        data = _object(result.get("data", result))
+        data = await self.async_garage_data()
         rows = data.get("garage")
         if not isinstance(rows, list):
             raise RideetError("Rideet returned an unexpected garage format")
@@ -397,3 +396,43 @@ class RideetClient:
         if not isinstance(rows, list):
             raise RideetError("Rideet returned an unexpected battery format")
         return rows
+
+    async def async_document(self, path: str, params: dict | None = None) -> dict:
+        """Read a document or collection scoped to the signed-in user."""
+        root = "https://firestore.googleapis.com/v1/projects/rideetapp/databases/(default)/documents/users/"
+        url = root + quote(self.uid, safe="") + "/" + path
+        if params:
+            url += "?" + urlencode(params, doseq=True)
+        return await self._request(
+            "GET", url, headers={"Authorization": "Bearer " + await self._firebase_token()}
+        )
+
+    async def async_commit(self, writes: list[dict]) -> None:
+        """Apply one version-guarded changeset. Never retry a failed write."""
+        reply = await self._request(
+            "POST",
+            "https://firestore.googleapis.com/v1/projects/rideetapp/databases/(default)/documents:commit",
+            headers={"Authorization": "Bearer " + await self._firebase_token()},
+            data={"writes": writes},
+        )
+        if not reply.get("commitTime") or len(reply.get("writeResults", [])) != len(writes):
+            raise RideetError("Unconfirmed commit")
+
+    async def async_garage_data(self) -> dict:
+        result = await self._get("/user/motorcycles/data")
+        return _object(result.get("data", result))
+
+    async def async_correct_km(self, vehicle_id: str, km: int, now_ms: int) -> None:
+        """Submit an absolute Rideet reading only. Never send hardware commands."""
+        result = await self._request(
+            "PUT",
+            REST_BASE + "/garage/review-km",
+            headers={
+                "x-access-token": await self._api_token(),
+                "fcm-token": "",
+                "Content-Type": "application/json",
+            },
+            data={"id_user_moto": int(vehicle_id), "km": km, "unix_time_ms": now_ms},
+        )
+        if "km_meas_at_review" not in _object(result.get("data", result)):
+            raise RideetError("Unconfirmed correction")

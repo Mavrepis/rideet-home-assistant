@@ -1,5 +1,6 @@
-import { TripExplorer, explorerMarkup, recordMarkup, windowForRide, mapLabel } from "./trip-explorer.js?v=0.3.0b6";
-import { dateWindow, splitSegments } from "./map-utils.js?v=0.3.0b6";
+import { MaintenanceView } from "./maintenance.js?v=0.4.0b1";
+import { TripExplorer, explorerMarkup, recordMarkup, windowForRide, mapLabel } from "./trip-explorer.js?v=0.4.0b1";
+import { dateWindow, splitSegments } from "./map-utils.js?v=0.4.0b1";
 import { batteryStatus } from "./battery-utils.js";
 
 let leafletPromise;
@@ -40,6 +41,7 @@ class RideetPanel extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._timer);
     this._explorer?.reset();
+    this._maintenance?.reset();
     this._rideWindow = null;
     this._request++;
     this._observer?.disconnect();
@@ -61,14 +63,14 @@ class RideetPanel extends HTMLElement {
     this._started = true;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
-      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.3.0b6">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.4.0b1">
       <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
       <main>
         <div id="error" class="notice error" role="alert" hidden></div>
         <div id="empty" class="notice" hidden>No Rideet vehicles are available to this Home Assistant user. Check the integration and tracker permissions.</div>
         <section class="summary"><div><span class="eyebrow">VEHICLE LOCATION</span><h2 id="name">Loading vehicles…</h2><span id="status" class="pill">—</span></div><div id="battery-card" class="battery-summary neutral" role="group" aria-label="Vehicle battery voltage"><span class="eyebrow">VEHICLE BATTERY</span><div class="battery-reading"><strong id="location-battery">—</strong><span id="location-battery-status" class="battery-pill">Unknown</span></div><small id="location-battery-time">No voltage reported</small></div><div><span class="eyebrow">LAST GPS FIX</span><strong id="fix">—</strong><small id="checked">Waiting for data</small></div></section>
         <nav class="sections" aria-label="Rideet views">
-          <div class="switcher"><button id="to-map" aria-pressed="true">Location</button><button id="to-rides" aria-pressed="false">Trips &amp; records <span id="trip-count"></span></button></div>
+          <div class="switcher"><button id="to-map" aria-pressed="true">Location</button><button id="to-rides" aria-pressed="false">Trips &amp; records <span id="trip-count"></span></button><button id="to-maintenance" aria-pressed="false">Maintenance</button></div>
           <select id="vehicle" aria-label="Vehicle"></select>
         </nav>
         <div id="location-view">
@@ -89,8 +91,11 @@ class RideetPanel extends HTMLElement {
           ${explorerMarkup}
           <p id="tracker-contact" class="footnote"></p>
         </section>
+        <section id="maintenance-view" aria-label="Vehicle maintenance" hidden></section>
       </main>`;
     this._explorer = new TripExplorer(this);
+    this._maintenance = new MaintenanceView(this);
+    this.$("to-maintenance").onclick = () => this.view("maintenance");
     this._view = "map";
     this.$("to-map").onclick = () => this.view("map");
     this.$("to-rides").onclick = () => {
@@ -179,9 +184,12 @@ class RideetPanel extends HTMLElement {
   view(view) {
     this._view = view;
     const rides = view === "rides";
-    this.$("location-view").hidden = rides;
+    this.$("location-view").hidden = view !== "map";
+    this.$("maintenance-view").hidden = view !== "maintenance";
+    this.$("to-maintenance").setAttribute("aria-pressed",String(view === "maintenance"));
+    this._maintenance.sync(true);
     this.$("rides-view").hidden = !rides;
-    this.$("to-map").setAttribute("aria-pressed",String(!rides));
+    this.$("to-map").setAttribute("aria-pressed",String(view === "map"));
     this.$("to-rides").setAttribute("aria-pressed",String(rides));
     if (rides) this._explorer.sync();
     else this._map?.invalidateSize();
@@ -215,6 +223,7 @@ class RideetPanel extends HTMLElement {
     const v = this._vehicle;
     this._renderPerformance();
     this._explorer.sync(force);
+    this._maintenance.sync(force);
     this._renderBattery();
     const p = v?.position;
     this.$("name").textContent = v?.name || "No vehicles";

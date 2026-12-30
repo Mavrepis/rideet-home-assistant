@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0b1
+
+Add the Maintenance tab, manual mileage schedules, individual service completion
+and odometer correction. Guard cloud edits with tracker permissions, admin
+confirmation and fresh reads. Protect shared service data with Firestore preconditions.
+
 ## 0.3.0b6
 
 Browse all cloud trips with paginated sessions, comparison charts, personal
