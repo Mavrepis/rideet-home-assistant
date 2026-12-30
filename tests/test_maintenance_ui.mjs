@@ -17,6 +17,14 @@ test("odometer units, missing mileage, completed and overdue occurrences",()=>{
   assert.equal(slices(group,1000).completed.length,1);
 });
 
+test("calendar targets use the local month even without mileage",()=>{
+  const group={events:[{month:"2030-01"},{month:"2027-12"},{month:"2028-01"},{month:"2026-12",done:true}]};
+  const parts=slices(group,null,"2028-01");
+  assert.deepEqual(parts.upcoming.map(e=>e.month),["2028-01","2030-01"]);
+  assert.deepEqual(parts.past.map(e=>e.month),["2027-12"]);
+  assert.equal(parts.completed.length,1);
+});
+
 const chrome = ["/usr/bin/google-chrome","/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find(p=>existsSync(p));
 test("maintenance at mobile and desktop widths, confirmation and cancellation", {skip:!chrome},()=>{
   const dir=mkdtempSync(join(tmpdir(),"rideet-maint-"));
@@ -30,6 +38,7 @@ test("maintenance at mobile and desktop widths, confirmation and cancellation", 
       root.innerHTML="<style>"+${JSON.stringify(read("rideet-panel.css"))}+"</style><main><section id='maintenance-view'></section></main>";
       const writes=[];
       const data={km:1200,groups:[{name:"<Oil>",repeat:1000,events:[{target:1400,id:1},{target:2400,id:2}]}],revision:"rev",reading_version:"odo",can_write:true};
+      Object.assign(data,{registration_month:"2022-10",current_month:"2026-12"});
       const panel={$:id=>root.getElementById(id),_vehicle:{entry_id:"entry",vehicle_id:"101",name:"Test vehicle"},_view:"maintenance",_selected:"a",
         _hass:{callWS:async p=>{if(p.confirm) writes.push(p);return data;}}};
       const view=new MaintenanceView(panel);
@@ -65,6 +74,24 @@ test("maintenance at mobile and desktop widths, confirmation and cancellation", 
       fields[0].value="Custom";fields[1].value="4100";fields[2].value="1000";
       click("Review");click("Confirm in Rideet");
       check(writes.length===3 && writes[2].repeat===1000 && writes[2].name==="Custom","create");
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
+      click("+ Add task");
+      const dialog=root.querySelector("dialog[open]");
+      const mode=dialog.querySelector("select");
+      mode.value="month";mode.onchange();
+      dialog.querySelector("input").value="Filter";
+      dialog.querySelector("input[type=month]").value="2028-12";
+      dialog.querySelector("input[type=number]:enabled").value="24";
+      click("Review");
+      check(dialog.textContent.includes("2028") && dialog.textContent.includes("24 months") && writes.length===3,"calendar review");
+      data.groups.push({name:"Filter",repeat_months:24,events:[{month:"2028-12",id:9},{month:"2030-12",id:10}]});
+      click("Confirm in Rideet");
+      await Promise.resolve();await Promise.resolve();await Promise.resolve();
+      check(writes.length===4 && writes[3].month==="2028-12" && writes[3].repeat===24 && !("km" in writes[3]),"month request");
+      check(root.textContent.includes("Every 24 months") && root.textContent.includes("24 months remaining"),"month card");
+      click("Complete");root.querySelector("dialog[open] input").value="1300";
+      click("Review");click("Confirm in Rideet");
+      check(writes.length===5 && writes[4].event_id===9 && writes[4].km===1300,"calendar completion");
       document.body.textContent="passed";
     }catch(error){document.body.textContent=error.stack;}
     </script></body>`);

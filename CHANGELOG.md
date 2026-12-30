@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0b2
+
+Create one-time or recurring calendar maintenance and see which services
+are due this month. Check the vehicle registration month before saving and
+keep the current mileage and existing schedules intact.
+
 ## 0.4.0b1
 
 Add the Maintenance tab, manual mileage schedules, individual service completion

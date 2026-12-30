@@ -42,7 +42,7 @@ def event(i, **extra):
     )
 
 
-def cloud(client):
+def cloud(client, registered=None):
     doc = {
         "name": ROOT_PATH + EVENTS,
         "updateTime": DATE,
@@ -55,7 +55,15 @@ def cloud(client):
                 "documents": [
                     {
                         "name": ROOT_PATH[:-1],
-                        "fields": {"id_user_garage": encode(101), "total_km": encode(1000)},
+                        "fields": {
+                            "id_user_garage": encode(101),
+                            "total_km": encode(1000),
+                            **(
+                                {"registration_timestamp": {"timestampValue": registered}}
+                                if registered
+                                else {}
+                            ),
+                        },
                     }
                 ]
             }
@@ -183,7 +191,7 @@ async def test_transport_no_retry():
 
 async def test_panel_reads_and_guarded_write(hass, mock_client, hass_ws_client):
     entry = await setup_entry(hass)
-    cloud(mock_client)
+    cloud(mock_client, DATE)
     ws = await hass_ws_client(hass)
     query = {"type": "rideet/maintenance", "entry_id": entry.entry_id, "vehicle_id": "101"}
     await ws.send_json({"id": 1, **query})
@@ -218,3 +226,110 @@ async def test_panel_reads_and_guarded_write(hass, mock_client, hass_ws_client):
     )
     assert (await ws.receive_json())["success"]
     mock_client.async_correct_km.assert_awaited_once()
+    del create["km"]
+    await ws.send_json({"id": 5, **create, "confirm": True, "month": "2029-12", "repeat": 24})
+    assert (await ws.receive_json())["success"]
+    assert mock_client.async_commit.await_count == 2
+
+
+def test_calendar_series_preserves_mileage_and_rolls_over():
+    rows = index_events([event(7)])
+    before = copy.deepcopy(rows)
+    registered = "2024-12"
+    first = "2027-01"
+    writes, key = create_writes(
+        ROOT_PATH, DATE, rows, {}, "Filter", None, 24, month=first, registered=registered
+    )
+    rule, append = writes
+    assert rule["currentDocument"] == {"exists": False}
+    data = decode_firestore({"mapValue": {"fields": rule["update"]["fields"]}})
+    assert data["is_months"] and not data["is_mileage"] and data["periodic"]
+    assert data["months"] == 25 and data["repeat_months"] == 24
+    assert data["kms"] is data["repeat_kms"] is None
+    assert "update" not in append and append["currentDocument"] == {"updateTime": DATE}
+    values = append["transform"]["fieldTransforms"][0]["appendMissingElements"]["values"]
+    events = [decode_firestore(v) for v in values]
+    assert [e["service_months"] for e in events[:3]] == [25, 49, 73]
+    assert all(
+        e["service_interval_id"] == key
+        and e["service_kms"] == 0
+        and not e["is_done"]
+        and e["is_months"]
+        and not e["is_mileage"]
+        for e in events
+    )
+    assert rows == before
+    with pytest.raises(MaintenanceError, match="already"):
+        create_writes(
+            ROOT_PATH,
+            DATE,
+            index_events(values),
+            {},
+            "filter",
+            None,
+            0,
+            month="2029-01",
+            registered=registered,
+        )
+    single, _ = create_writes(
+        ROOT_PATH, None, {}, {}, "Check", None, 0, month="2024-12", registered=registered
+    )
+    assert len(single[1]["update"]["fields"]["events"]["arrayValue"]["values"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("month", "km", "repeat"),
+    [
+        ("2026-01", 100, 24),
+        ("2026-13", None, 1),
+        ("2026-1", None, 1),
+        ("2023-12", None, 1),
+        ("2026-01", None, -1),
+        ("2026-01", None, 241),
+        (None, None, 1),
+    ],
+)
+def test_invalid_calendar(month, km, repeat):
+    with pytest.raises(MaintenanceError):
+        create_writes(
+            ROOT_PATH, DATE, {}, {}, "Check", km, repeat, month=month, registered="2024-01"
+        )
+
+
+async def test_calendar_requires_stable_registration(client):
+    doc = cloud(client)
+    service = Maintenance(client)
+    get = client.async_document.side_effect
+    garage = await get("garage")
+
+    async def lookup(path, params=None):
+        if path == "garage":
+            assert "registration_timestamp" in params["mask.fieldPaths"]
+            return garage
+        return await get(path, params)
+
+    client.async_document.side_effect = lookup
+    initial = await service.read("101")
+    assert initial["registration_month"] is None
+    msg = dict(
+        action="create", name="Check", month="2029-12", repeat=24, revision=initial["revision"]
+    )
+    with pytest.raises(MaintenanceError, match="registration"):
+        await service.write("101", msg)
+    garage["documents"][0]["fields"]["registration_timestamp"] = {
+        "timestampValue": "2021-11-15T00:00:00Z"
+    }
+    with pytest.raises(MaintenanceError, match="changed"):
+        await service.write("101", msg)
+    client.async_commit.assert_not_called()
+    snapshot = await service.read("101")
+    assert snapshot["registration_month"] == "2021-11"
+    await service.write("101", {**msg, "revision": snapshot["revision"]})
+    _, append = client.async_commit.call_args.args[0]
+    values = append["transform"]["fieldTransforms"][0]["appendMissingElements"]["values"]
+    doc["fields"]["events"]["arrayValue"]["values"].extend(values)
+    result = await service.read("101")
+    assert result["groups"][0] == initial["groups"][0]
+    assert [e["month"] for e in result["groups"][1]["events"][:2]] == ["2029-12", "2031-12"]
+    assert result["reading_version"] == initial["reading_version"]
+    client.async_correct_km.assert_not_called()

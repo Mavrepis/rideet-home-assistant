@@ -1,6 +1,6 @@
-import { MaintenanceView } from "./maintenance.js?v=0.4.0b1";
-import { TripExplorer, explorerMarkup, recordMarkup, windowForRide, mapLabel } from "./trip-explorer.js?v=0.4.0b1";
-import { dateWindow, splitSegments } from "./map-utils.js?v=0.4.0b1";
+import { MaintenanceView } from "./maintenance.js?v=0.4.0b2";
+import { TripExplorer, explorerMarkup, recordMarkup, windowForRide, mapLabel } from "./trip-explorer.js?v=0.4.0b2";
+import { dateWindow, splitSegments } from "./map-utils.js?v=0.4.0b2";
 import { batteryStatus } from "./battery-utils.js";
 
 let leafletPromise;
@@ -63,7 +63,7 @@ class RideetPanel extends HTMLElement {
     this._started = true;
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="/rideet-static/vendor/leaflet.css">
-      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.4.0b1">
+      <link rel="stylesheet" href="/rideet-static/rideet-panel.css?v=0.4.0b2">
       <header><button id="menu" class="menu" aria-label="Open sidebar">☰</button><img src="/rideet-static/brand/icon.png" alt="Rideet"><div><h1>Rideet</h1><p>Your bikes, rides and performance</p></div><button id="refresh" class="secondary">Refresh</button></header>
       <main>
         <div id="error" class="notice error" role="alert" hidden></div>

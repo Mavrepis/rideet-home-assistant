@@ -5,7 +5,7 @@ screen to see your vehicles on a map, explore reported GPS history, and view
 cloud trip summaries, performance maxima and battery voltage. Runs inside Home
 Assistant; no MQTT broker, separate bridge or always-on computer is needed.
 
-**Version 0.4.0b1 — beta.** GPS, battery, recorded trips and all four overall
+**Version 0.4.0b2 — beta.** GPS, battery, recorded trips and all four overall
 records have been verified on one live installation. Available data depends on
 your device, account features and the rides synced to Rideet.
 
@@ -15,22 +15,28 @@ Public repository: [Mavrepis/rideet-home-assistant](https://github.com/Mavrepis/
 
 Open **Rideet → Maintenance** and select a bike. The panel groups manually
 entered services by schedule. **Upcoming** and **Past target** use the Rideet
-distance estimate. Select a mileage in the list to inspect an individual
-occurrence. A past target means the record is still open, even if the work
-was done elsewhere. If distance is unavailable the panel shows open targets
-without classifying them. **Completed** shows recorded work.
+distance estimate for mileage tasks and Home Assistant’s local month for
+calendar tasks. Choose a target to inspect an individual occurrence. A past
+target means the record is still open, even if the work was done elsewhere.
+If distance is unavailable, mileage targets stay open and calendar tasks
+still show their due status. **Completed** shows recorded work.
 
 The tab reads the cloud when opened, on Refresh and every five minutes while
 visible. It requires permission to view the bike tracker. Only HA administrators
 with vehicle control permission can submit edits. Every change has a review
 step. Keep the Rideet app closed for edits to the same bike while saving.
 
-- **Add task** creates a mileage target in km. Leave recurrence blank for a
-  single task. For a recurring task, enter the distance between services.
-  The panel follows the app's long schedule through the first target at or
-  above 500,000 km. A request over 2,000 occurrences or beyond Firestore's
-  document limit cannot be saved. Calendar and engine-hour creation are
-  outside this beta.
+- **Add task** lets you choose mileage in km or a calendar month. Leave
+  recurrence blank for one service. For a recurring calendar task, choose
+  the first due month and enter the interval in months (24 for two years).
+  Rideet stores the age of the bike in months, so calendar tasks require a
+  registration date in Rideet. The panel uses whole calendar months. App
+  alerts can vary because Rideet also uses 30-day periods to estimate age.
+  There is no exact day or time for these reminders.
+- Recurring schedules include occurrences up to the first target at or
+  beyond 500,000 km or 20 years from creation. Requests over 2,000 occurrences
+  or beyond Firestore's document limit cannot be saved. Engine-hour creation
+  is outside this beta.
 - **Complete** records the actual service mileage in km and local date/time for
   just the selected occurrence. It leaves the odometer alone.
 - **Correct reading** sends an absolute reading to Rideet. Miles are converted
@@ -90,7 +96,7 @@ verification has a separate setup step.
 1. In HACS, open the three-dot menu and select **Custom repositories**.
 2. Add `https://github.com/Mavrepis/rideet-home-assistant` with type **Integration**.
 3. Find **Rideet**, download the latest **main** revision and restart Home Assistant.
-   If using beta releases, choose **0.4.0b1** or newer when available.
+   If using beta releases, choose **0.4.0b2** or newer when available.
 4. Open **Settings → Devices & services → Add integration → Rideet** and sign in.
 5. If asked, enter the verification code sent by Rideet to your email.
 
@@ -348,8 +354,8 @@ the same `custom_components/rideet` directory.
 The repository includes Python/JavaScript tests and Home Assistant hassfest and
 HACS validation workflows. Check the hosted results before publishing a release.
 Keep the version in `manifest.json`, `const.py`, and the release tag in sync
-(apart from the tag's leading `v`). Publish beta **0.4.0b1** as a GitHub
-**prerelease** tagged `v0.4.0b1`. HACS downloads `custom_components/rideet/`
+(apart from the tag's leading `v`). Publish beta **0.4.0b2** as a GitHub
+**prerelease** tagged `v0.4.0b2`. HACS downloads `custom_components/rideet/`
 directly; no release ZIP asset is required for this configuration.
 
 The bundled `brand/` assets identify the service in supported Home Assistant
